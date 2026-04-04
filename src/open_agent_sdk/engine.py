@@ -20,7 +20,7 @@ import time
 import traceback
 import uuid
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, cast
 
 import anthropic
 
@@ -426,7 +426,7 @@ class QueryEngine:
                 return_exceptions=True,
             )
             for i, r in enumerate(ro_results):
-                if isinstance(r, Exception):
+                if isinstance(r, BaseException):
                     block = read_only[i][0]
                     results.append(
                         ToolResult(
@@ -436,7 +436,7 @@ class QueryEngine:
                         )
                     )
                 else:
-                    results.append(r)
+                    results.append(cast(ToolResult, r))
 
         # Run mutation tools serially
         for block, tool in mutations:
