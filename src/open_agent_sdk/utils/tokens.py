@@ -6,7 +6,9 @@ Provides rough token estimation and model pricing.
 
 from __future__ import annotations
 
-from typing import Any
+import json
+
+from open_agent_sdk.types import ApiMessage, TextContentBlock, TokenUsage
 
 
 def estimate_tokens(text: str) -> int:
@@ -14,24 +16,19 @@ def estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
-def estimate_messages_tokens(messages: list[dict[str, Any]]) -> int:
-    """Estimate tokens for a message array."""
+def estimate_messages_tokens(messages: list[ApiMessage]) -> int:
+    """Estimate tokens for a list of ApiMessage objects."""
     total = 0
     for msg in messages:
-        content = msg.get("content", "")
+        content = msg.content
         if isinstance(content, str):
             total += estimate_tokens(content)
         elif isinstance(content, list):
             for block in content:
-                if isinstance(block, dict):
-                    if "text" in block:
-                        total += estimate_tokens(str(block["text"]))
-                    elif "content" in block:
-                        total += estimate_tokens(str(block["content"]))
-                    else:
-                        import json
-
-                        total += estimate_tokens(json.dumps(block))
+                if isinstance(block, TextContentBlock):
+                    total += estimate_tokens(block.text)
+                else:
+                    total += estimate_tokens(json.dumps(block.model_dump(mode="json")))
         else:
             total += estimate_tokens(str(content))
     return total
@@ -73,7 +70,7 @@ MODEL_PRICING: dict[str, dict[str, float]] = {
 }
 
 
-def estimate_cost(model: str, usage: dict[str, int]) -> float:
+def estimate_cost(model: str, usage: TokenUsage | dict[str, int]) -> float:
     """Estimate cost from usage and model."""
     pricing = None
     for key, val in MODEL_PRICING.items():
@@ -83,7 +80,11 @@ def estimate_cost(model: str, usage: dict[str, int]) -> float:
     if pricing is None:
         pricing = {"input": 3 / 1_000_000, "output": 15 / 1_000_000}
 
-    return (
-        usage.get("input_tokens", 0) * pricing["input"]
-        + usage.get("output_tokens", 0) * pricing["output"]
-    )
+    if isinstance(usage, TokenUsage):
+        inp = usage.input_tokens
+        out = usage.output_tokens
+    else:
+        inp = usage.get("input_tokens", 0)
+        out = usage.get("output_tokens", 0)
+
+    return inp * pricing["input"] + out * pricing["output"]

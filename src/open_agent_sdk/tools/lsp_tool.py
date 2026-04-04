@@ -10,6 +10,8 @@ import asyncio
 import os
 import re
 
+from pydantic import BaseModel, Field
+
 from open_agent_sdk.tools.types import define_tool
 
 _LSP_EXTENSIONS = "ts,tsx,js,jsx,py,java,go,rs,rb,cs,cpp,c,h,hpp,swift,kt,scala"
@@ -52,12 +54,22 @@ async def _run_rg(args: list[str], timeout: float = 10.0) -> str:
         return ""
 
 
-async def _lsp_call(input_data: dict, context) -> str:
-    operation: str = input_data.get("operation", "")
-    file_path: str = input_data.get("file_path", "")
-    line: int = int(input_data.get("line", 0))
-    character: int = int(input_data.get("character", 0))
-    query: str = input_data.get("query", "")
+class LSPInput(BaseModel):
+    operation: str = Field(description="LSP operation to perform")
+    file_path: str | None = Field(default=None, description="Path to the source file")
+    line: int = Field(default=0, description="0-indexed line number in the file")
+    character: int = Field(
+        default=0, description="0-indexed character offset in the line"
+    )
+    query: str = Field(default="", description="Symbol query (for workspaceSymbol)")
+
+
+async def _lsp_call(input_data: LSPInput, context) -> str:
+    operation = input_data.operation
+    file_path = input_data.file_path or ""
+    line = input_data.line
+    character = input_data.character
+    query = input_data.query
 
     cwd = getattr(context, "cwd", None) or os.getcwd()
 
@@ -148,42 +160,7 @@ LSPTool = define_tool(
         "Supports: goToDefinition, goToImplementation, findReferences, hover, "
         "documentSymbol, workspaceSymbol, prepareCallHierarchy, incomingCalls, outgoingCalls."
     ),
-    input_schema={
-        "properties": {
-            "operation": {
-                "type": "string",
-                "enum": [
-                    "goToDefinition",
-                    "goToImplementation",
-                    "findReferences",
-                    "hover",
-                    "documentSymbol",
-                    "workspaceSymbol",
-                    "prepareCallHierarchy",
-                    "incomingCalls",
-                    "outgoingCalls",
-                ],
-                "description": "LSP operation to perform",
-            },
-            "file_path": {
-                "type": "string",
-                "description": "Path to the source file",
-            },
-            "line": {
-                "type": "number",
-                "description": "0-indexed line number in the file",
-            },
-            "character": {
-                "type": "number",
-                "description": "0-indexed character offset in the line",
-            },
-            "query": {
-                "type": "string",
-                "description": "Symbol query (for workspaceSymbol)",
-            },
-        },
-        "required": ["operation"],
-    },
+    input_schema=LSPInput,
     is_read_only=True,
     is_concurrency_safe=True,
     call=_lsp_call,

@@ -11,6 +11,12 @@ import asyncio
 import json
 import os
 from open_agent_sdk import create_agent
+from open_agent_sdk.types import (
+    SDKAssistantMessage,
+    SDKResultMessage,
+    TextContentBlock,
+    ToolUseContentBlock,
+)
 
 
 async def main():
@@ -24,23 +30,21 @@ async def main():
     async for event in agent.query(
         "Read pyproject.toml and tell me the project name and version in one sentence."
     ):
-        if event.get("type") == "assistant":
-            for block in event.get("message", {}).get("content", []):
-                if block.get("type") == "tool_use":
-                    print(
-                        f"[Tool] {block['name']}({json.dumps(block.get('input', {}))[:80]})"
-                    )
-                if block.get("type") == "text":
-                    print(f"\nAssistant: {block['text']}")
+        if isinstance(event, SDKAssistantMessage):
+            for block in event.message.content:
+                if isinstance(block, ToolUseContentBlock):
+                    print(f"[Tool] {block.name}({json.dumps(block.input)[:80]})")
+                if isinstance(block, TextContentBlock):
+                    print(f"\nAssistant: {block.text}")
 
-        if event.get("type") == "result":
-            usage = event.get("usage", {})
-            print(f"\n--- Result: {event.get('subtype')} ---")
+        if isinstance(event, SDKResultMessage):
+            usage = event.usage
+            print(f"\n--- Result: {event.subtype} ---")
             print(
-                f"Tokens: {usage.get('input_tokens', 0)} in / {usage.get('output_tokens', 0)} out"
+                f"Tokens: {usage.input_tokens if usage else 0} in / {usage.output_tokens if usage else 0} out"
             )
-            if event.get("is_error"):
-                print(f"Error: {event.get('error')}")
+            if event.is_error:
+                print(f"Error: {event.error}")
 
 
 if __name__ == "__main__":

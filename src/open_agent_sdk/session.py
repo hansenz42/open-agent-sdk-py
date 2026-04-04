@@ -10,7 +10,32 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+
+from pydantic import BaseModel, Field, TypeAdapter
+
+from open_agent_sdk.types import ApiMessage
+
+
+class SessionMetadata(BaseModel):
+    id: str
+    cwd: str = ""
+    model: str = "claude-sonnet-4-6"
+    createdAt: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+    updatedAt: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+    messageCount: int = 0
+    summary: str | None = None
+
+
+class SessionData(BaseModel):
+    metadata: SessionMetadata
+    messages: list[ApiMessage] = Field(default_factory=list)
+
+
+_messages_adapter: TypeAdapter[list[ApiMessage]] = TypeAdapter(list[ApiMessage])
 
 
 def _get_sessions_dir() -> str:
@@ -24,43 +49,44 @@ def _get_session_path(session_id: str) -> str:
 
 async def save_session(
     session_id: str,
-    messages: list[dict[str, Any]],
-    metadata: dict[str, Any] | None = None,
+    messages: list[ApiMessage],
+    metadata: SessionMetadata | None = None,
 ) -> None:
     """Save session to disk."""
-    meta = metadata or {}
+    meta = metadata or SessionMetadata(id=session_id)
     session_dir = _get_session_path(session_id)
     Path(session_dir).mkdir(parents=True, exist_ok=True)
 
-    data = {
-        "metadata": {
-            "id": session_id,
-            "cwd": meta.get("cwd", os.getcwd()),
-            "model": meta.get("model", "claude-sonnet-4-6"),
-            "createdAt": meta.get("createdAt", datetime.now(timezone.utc).isoformat()),
-            "updatedAt": datetime.now(timezone.utc).isoformat(),
-            "messageCount": len(messages),
-            "summary": meta.get("summary"),
-        },
-        "messages": messages,
-    }
+    data = SessionData(
+        metadata=SessionMetadata(
+            id=session_id,
+            cwd=meta.cwd or os.getcwd(),
+            model=meta.model,
+            createdAt=meta.createdAt,
+            updatedAt=datetime.now(timezone.utc).isoformat(),
+            messageCount=len(messages),
+            summary=meta.summary,
+        ),
+        messages=messages,
+    )
 
     transcript = os.path.join(session_dir, "transcript.json")
     with open(transcript, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+        json.dump(data.model_dump(mode="json"), f, indent=2, ensure_ascii=False)
 
 
-async def load_session(session_id: str) -> dict[str, Any] | None:
+async def load_session(session_id: str) -> SessionData | None:
     """Load session from disk."""
     try:
         transcript = os.path.join(_get_session_path(session_id), "transcript.json")
         with open(transcript, encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+            raw = json.load(f)
+        return SessionData.model_validate(raw)
+    except (FileNotFoundError, json.JSONDecodeError, Exception):
         return None
 
 
-async def list_sessions() -> list[dict[str, Any]]:
+async def list_sessions() -> list[SessionMetadata]:
     """List all sessions."""
     sessions_dir = _get_sessions_dir()
     try:
@@ -68,13 +94,13 @@ async def list_sessions() -> list[dict[str, Any]]:
     except FileNotFoundError:
         return []
 
-    sessions: list[dict[str, Any]] = []
+    sessions: list[SessionMetadata] = []
     for entry in entries:
         data = await load_session(entry)
-        if data and "metadata" in data:
-            sessions.append(data["metadata"])
+        if data is not None:
+            sessions.append(data.metadata)
 
-    sessions.sort(key=lambda s: s.get("updatedAt", ""), reverse=True)
+    sessions.sort(key=lambda s: s.updatedAt, reverse=True)
     return sessions
 
 
@@ -93,12 +119,13 @@ async def fork_session(
 
     await save_session(
         fork_id,
-        data.get("messages", []),
-        {
-            **data.get("metadata", {}),
-            "id": fork_id,
-            "createdAt": datetime.now(timezone.utc).isoformat(),
-            "summary": f"Forked from session {source_session_id}",
-        },
+        data.messages,
+        SessionMetadata(
+            id=fork_id,
+            cwd=data.metadata.cwd,
+            model=data.metadata.model,
+            createdAt=datetime.now(timezone.utc).isoformat(),
+            summary=f"Forked from session {source_session_id}",
+        ),
     )
     return fork_id

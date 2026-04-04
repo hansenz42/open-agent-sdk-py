@@ -7,12 +7,21 @@ from __future__ import annotations
 import asyncio
 import os
 
+from pydantic import BaseModel, Field
+
 from open_agent_sdk.tools.types import define_tool
 
 
-async def _glob_call(input_data: dict, context) -> str:
-    pattern = input_data.get("pattern", "")
-    search_dir = input_data.get("path", "") or context.cwd
+class GlobInput(BaseModel):
+    pattern: str = Field(description="The glob pattern to match files against")
+    path: str | None = Field(
+        default=None, description="The directory to search in (defaults to cwd)"
+    )
+
+
+async def _glob_call(input_data: GlobInput, context) -> str:
+    pattern = input_data.pattern
+    search_dir = input_data.path or context.cwd
     if not os.path.isabs(search_dir):
         search_dir = os.path.join(context.cwd, search_dir)
 
@@ -57,19 +66,7 @@ GlobTool = define_tool(
         "Find files matching a glob pattern. Returns matching file paths. "
         'Supports patterns like "**/*.ts", "src/**/*.js".'
     ),
-    input_schema={
-        "properties": {
-            "pattern": {
-                "type": "string",
-                "description": "The glob pattern to match files against",
-            },
-            "path": {
-                "type": "string",
-                "description": "The directory to search in (defaults to cwd)",
-            },
-        },
-        "required": ["pattern"],
-    },
+    input_schema=GlobInput,
     is_read_only=True,
     is_concurrency_safe=True,
     call=_glob_call,

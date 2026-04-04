@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 from open_agent_sdk.tools.types import define_tool
 
 _deferred_tools: list[Any] = []
@@ -18,9 +20,18 @@ def set_deferred_tools(tools: list[Any]) -> None:
     _deferred_tools = list(tools)
 
 
-async def _tool_search_call(input_data: dict, context) -> str:
-    query: str = input_data.get("query", "").strip()
-    max_results: int = int(input_data.get("max_results", 5))
+class ToolSearchInput(BaseModel):
+    query: str = Field(
+        description='Keywords to search, or "select:Name1,Name2" for exact name lookup'
+    )
+    max_results: int = Field(
+        default=5, description="Maximum number of results to return"
+    )
+
+
+async def _tool_search_call(input_data: ToolSearchInput, context) -> str:
+    query = input_data.query.strip()
+    max_results = input_data.max_results
 
     if not query:
         return "No query provided."
@@ -64,21 +75,7 @@ ToolSearchTool = define_tool(
         "Search for available tools by keyword, or select specific tools by name. "
         'Use "select:Name1,Name2" to load specific tools, or enter keywords to search.'
     ),
-    input_schema={
-        "properties": {
-            "query": {
-                "type": "string",
-                "description": (
-                    'Keywords to search, or "select:Name1,Name2" for exact name lookup'
-                ),
-            },
-            "max_results": {
-                "type": "number",
-                "description": "Maximum number of results to return (default: 5)",
-            },
-        },
-        "required": ["query"],
-    },
+    input_schema=ToolSearchInput,
     is_read_only=True,
     is_concurrency_safe=True,
     call=_tool_search_call,

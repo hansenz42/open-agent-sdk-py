@@ -7,6 +7,8 @@ Allows the agent to enter a design/planning phase before execution.
 
 from __future__ import annotations
 
+from pydantic import BaseModel, Field
+
 from open_agent_sdk.tools.types import define_tool
 
 _plan_mode_active = False
@@ -21,7 +23,18 @@ def get_current_plan() -> str | None:
     return _current_plan
 
 
-async def _enter_plan_mode_call(input_data: dict, context) -> str:
+class EnterPlanModeInput(BaseModel):
+    pass
+
+
+class ExitPlanModeInput(BaseModel):
+    plan: str | None = Field(default=None, description="The completed plan")
+    approved: bool = Field(
+        default=True, description="Whether the plan is approved for execution"
+    )
+
+
+async def _enter_plan_mode_call(input_data: EnterPlanModeInput, context) -> str:
     global _plan_mode_active, _current_plan
 
     if _plan_mode_active:
@@ -35,18 +48,16 @@ async def _enter_plan_mode_call(input_data: dict, context) -> str:
     )
 
 
-async def _exit_plan_mode_call(input_data: dict, context) -> str:
+async def _exit_plan_mode_call(input_data: ExitPlanModeInput, context) -> str:
     global _plan_mode_active, _current_plan
 
     if not _plan_mode_active:
         return "Not in plan mode."
 
     _plan_mode_active = False
-    _current_plan = input_data.get("plan") or None
+    _current_plan = input_data.plan
 
-    approved = input_data.get("approved", True)
-    status = "approved" if approved is not False else "pending approval"
-
+    status = "approved" if input_data.approved else "pending approval"
     plan_text = f"\n\nPlan:\n{_current_plan}" if _current_plan else ""
     return f"Plan mode exited. Plan status: {status}.{plan_text}"
 
@@ -57,7 +68,7 @@ EnterPlanModeTool = define_tool(
         "Enter plan/design mode for complex tasks. "
         "In plan mode, the agent focuses on designing the approach before executing."
     ),
-    input_schema={"properties": {}},
+    input_schema=EnterPlanModeInput,
     is_read_only=False,
     is_concurrency_safe=False,
     call=_enter_plan_mode_call,
@@ -69,15 +80,7 @@ ExitPlanModeTool = define_tool(
         "Exit plan mode with a completed plan. "
         "The plan will be recorded and execution can proceed."
     ),
-    input_schema={
-        "properties": {
-            "plan": {"type": "string", "description": "The completed plan"},
-            "approved": {
-                "type": "boolean",
-                "description": "Whether the plan is approved for execution",
-            },
-        },
-    },
+    input_schema=ExitPlanModeInput,
     is_read_only=False,
     is_concurrency_safe=False,
     call=_exit_plan_mode_call,

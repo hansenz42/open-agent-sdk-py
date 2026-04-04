@@ -11,6 +11,12 @@ import asyncio
 import json
 import os
 from open_agent_sdk import create_agent
+from open_agent_sdk.types import (
+    SDKAssistantMessage,
+    SDKResultMessage,
+    TextContentBlock,
+    ToolUseContentBlock,
+)
 
 
 async def main():
@@ -34,19 +40,17 @@ async def main():
     async for event in agent.query(
         "Use the code-reviewer agent to review src/open_agent_sdk/agent.py"
     ):
-        if event.get("type") == "assistant":
-            for block in event.get("message", {}).get("content", []):
-                if block.get("type") == "text" and block.get("text", "").strip():
-                    print(block["text"])
-                if block.get("type") == "tool_use":
-                    print(
-                        f"[{block['name']}] {json.dumps(block.get('input', {}))[:80]}"
-                    )
+        if isinstance(event, SDKAssistantMessage):
+            for block in event.message.content:
+                if isinstance(block, TextContentBlock) and block.text.strip():
+                    print(block.text)
+                if isinstance(block, ToolUseContentBlock):
+                    print(f"[{block.name}] {json.dumps(block.input)[:80]}")
 
-        if event.get("type") == "result":
-            print(f"\n--- {event.get('subtype')} ---")
-            if event.get("is_error"):
-                print(f"Error: {event.get('error')}")
+        if isinstance(event, SDKResultMessage):
+            print(f"\n--- {event.subtype} ---")
+            if event.is_error:
+                print(f"Error: {event.error}")
 
 
 if __name__ == "__main__":

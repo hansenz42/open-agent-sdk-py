@@ -7,13 +7,25 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from open_agent_sdk.tools.types import define_tool
+from pydantic import BaseModel, Field
+
+from open_agent_sdk.tools.types import ToolCallResult, define_tool
 
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"}
 
 
-async def _read_call(input_data: dict, context) -> str | dict:
-    file_path = input_data.get("file_path", "")
+class ReadInput(BaseModel):
+    file_path: str = Field(description="The absolute path to the file to read")
+    offset: int | None = Field(
+        default=None, description="Line number to start reading from (0-based)"
+    )
+    limit: int | None = Field(
+        default=None, description="Maximum number of lines to read"
+    )
+
+
+async def _read_call(input_data: ReadInput, context) -> str | ToolCallResult:
+    file_path = input_data.file_path
     if not os.path.isabs(file_path):
         file_path = os.path.join(context.cwd, file_path)
 
@@ -21,13 +33,13 @@ async def _read_call(input_data: dict, context) -> str | dict:
 
     try:
         if p.is_dir():
-            return {
-                "data": (
+            return ToolCallResult(
+                data=(
                     f"Error: {file_path} is a directory, not a file."
                     " Use Bash with 'ls' to list directory contents."
                 ),
-                "is_error": True,
-            }
+                is_error=True,
+            )
 
         ext = p.suffix.lstrip(".").lower()
         if ext in IMAGE_EXTENSIONS:
@@ -37,8 +49,8 @@ async def _read_call(input_data: dict, context) -> str | dict:
         content = p.read_text(encoding="utf-8")
         lines = content.split("\n")
 
-        offset = input_data.get("offset") or 0
-        limit = input_data.get("limit") or 2000
+        offset = input_data.offset or 0
+        limit = input_data.limit or 2000
         selected = lines[offset : offset + limit]
 
         numbered = "\n".join(
@@ -53,9 +65,9 @@ async def _read_call(input_data: dict, context) -> str | dict:
         return result or "(empty file)"
 
     except FileNotFoundError:
-        return {"data": f"Error: File not found: {file_path}", "is_error": True}
+        return ToolCallResult(data=f"Error: File not found: {file_path}", is_error=True)
     except Exception as e:
-        return {"data": f"Error reading file: {e}", "is_error": True}
+        return ToolCallResult(data=f"Error reading file: {e}", is_error=True)
 
 
 FileReadTool = define_tool(
@@ -64,23 +76,7 @@ FileReadTool = define_tool(
         "Read a file from the filesystem. Returns content with line numbers. "
         "Supports text files, images (returns visual content), and PDFs."
     ),
-    input_schema={
-        "properties": {
-            "file_path": {
-                "type": "string",
-                "description": "The absolute path to the file to read",
-            },
-            "offset": {
-                "type": "number",
-                "description": "Line number to start reading from (0-based)",
-            },
-            "limit": {
-                "type": "number",
-                "description": "Maximum number of lines to read",
-            },
-        },
-        "required": ["file_path"],
-    },
+    input_schema=ReadInput,
     is_read_only=True,
     is_concurrency_safe=True,
     call=_read_call,

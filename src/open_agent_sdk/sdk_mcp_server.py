@@ -6,24 +6,9 @@ Creates an in-process MCP server from tool definitions.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypeGuard
 
-from open_agent_sdk.types import ToolDefinition
-
-
-class McpSdkServerConfig:
-    """SDK MCP server config with in-process tools."""
-
-    def __init__(
-        self,
-        name: str,
-        version: str,
-        tools: list[ToolDefinition],
-    ) -> None:
-        self.type = "sdk"
-        self.name = name
-        self.version = version
-        self.tools = tools
+from open_agent_sdk.types import McpSdkServerConfig, ToolDefinition
 
 
 def create_sdk_mcp_server(
@@ -52,10 +37,6 @@ def create_sdk_mcp_server(
     )
 
 
-def is_sdk_server_config(config: Any) -> bool:
+def is_sdk_server_config(config: object) -> TypeGuard[McpSdkServerConfig]:
     """Check if a server config is an in-process SDK server."""
-    return isinstance(config, McpSdkServerConfig) or (
-        isinstance(config, dict)
-        and config.get("type") == "sdk"
-        and isinstance(config.get("tools"), list)
-    )
+    return isinstance(config, McpSdkServerConfig)

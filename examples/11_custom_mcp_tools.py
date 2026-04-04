@@ -11,7 +11,14 @@ Run: python examples/11_custom_mcp_tools.py
 import asyncio
 import json
 import os
-from open_agent_sdk import create_agent, create_sdk_mcp_server
+from open_agent_sdk import create_agent
+from open_agent_sdk.sdk_mcp_server import create_sdk_mcp_server
+from open_agent_sdk.types import (
+    SDKAssistantMessage,
+    SDKResultMessage,
+    TextContentBlock,
+    ToolUseContentBlock,
+)
 from open_agent_sdk.tools.types import define_tool
 
 # --- Tool definitions ---
@@ -110,18 +117,18 @@ async def main():
         "What is the temperature in Tokyo and Paris (in Fahrenheit)? "
         "Also convert 100 km to miles. Be brief."
     ):
-        if event.get("type") == "assistant":
-            for block in event.get("message", {}).get("content", []):
-                if block.get("type") == "tool_use":
-                    print(f"[{block['name']}] {json.dumps(block.get('input', {}))}")
-                if block.get("type") == "text" and block.get("text", "").strip():
-                    print(f"\n{block['text']}")
+        if isinstance(event, SDKAssistantMessage):
+            for block in event.message.content:
+                if isinstance(block, ToolUseContentBlock):
+                    print(f"[{block.name}] {json.dumps(block.input)}")
+                if isinstance(block, TextContentBlock) and block.text.strip():
+                    print(f"\n{block.text}")
 
-        if event.get("type") == "result":
-            cost = event.get("total_cost_usd", 0)
+        if isinstance(event, SDKResultMessage):
+            cost = event.total_cost_usd
             print(f"\nDone: ${cost:.4f}")
-            if event.get("is_error"):
-                print(f"Error: {event.get('error')}")
+            if event.is_error:
+                print(f"Error: {event.error}")
 
 
 if __name__ == "__main__":

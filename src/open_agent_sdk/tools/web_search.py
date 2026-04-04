@@ -6,12 +6,19 @@ from __future__ import annotations
 
 import re
 
-from open_agent_sdk.tools.types import define_tool
+from pydantic import BaseModel, Field
+
+from open_agent_sdk.tools.types import ToolCallResult, define_tool
 
 
-async def _web_search_call(input_data: dict, context) -> str | dict:
-    query = input_data.get("query", "")
-    num_results = input_data.get("num_results", 5)
+class WebSearchInput(BaseModel):
+    query: str = Field(description="The search query")
+    num_results: int = Field(default=5, description="Number of results to return")
+
+
+async def _web_search_call(input_data: WebSearchInput, context) -> str | ToolCallResult:
+    query = input_data.query
+    num_results = input_data.num_results
 
     try:
         import httpx
@@ -27,10 +34,10 @@ async def _web_search_call(input_data: dict, context) -> str | dict:
             )
 
             if response.status_code >= 400:
-                return {
-                    "data": f"Search failed: HTTP {response.status_code}",
-                    "is_error": True,
-                }
+                return ToolCallResult(
+                    data=f"Search failed: HTTP {response.status_code}",
+                    is_error=True,
+                )
 
             html = response.text
 
@@ -68,12 +75,12 @@ async def _web_search_call(input_data: dict, context) -> str | dict:
             )
 
     except ImportError:
-        return {
-            "data": "Error: httpx is required for WebSearch. Install with: pip install httpx",
-            "is_error": True,
-        }
+        return ToolCallResult(
+            data="Error: httpx is required for WebSearch. Install with: pip install httpx",
+            is_error=True,
+        )
     except Exception as e:
-        return {"data": f"Search error: {e}", "is_error": True}
+        return ToolCallResult(data=f"Search error: {e}", is_error=True)
 
 
 WebSearchTool = define_tool(
@@ -81,19 +88,7 @@ WebSearchTool = define_tool(
     description=(
         "Search the web for information. Returns search results with titles, URLs, and snippets."
     ),
-    input_schema={
-        "properties": {
-            "query": {
-                "type": "string",
-                "description": "The search query",
-            },
-            "num_results": {
-                "type": "number",
-                "description": "Number of results to return (default: 5)",
-            },
-        },
-        "required": ["query"],
-    },
+    input_schema=WebSearchInput,
     is_read_only=True,
     is_concurrency_safe=True,
     call=_web_search_call,

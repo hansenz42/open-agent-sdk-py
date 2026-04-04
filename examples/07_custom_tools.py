@@ -11,6 +11,12 @@ import json
 import os
 from open_agent_sdk import create_agent, get_all_base_tools
 from open_agent_sdk.tools.types import define_tool
+from open_agent_sdk.types import (
+    SDKAssistantMessage,
+    SDKResultMessage,
+    TextContentBlock,
+    ToolUseContentBlock,
+)
 
 
 weather_tool = define_tool(
@@ -113,17 +119,17 @@ async def main():
     async for event in agent.query(
         "What is the weather in Tokyo and London? Also calculate 2**10 * 3. Be brief."
     ):
-        if event.get("type") == "assistant":
-            for block in event.get("message", {}).get("content", []):
-                if block.get("type") == "tool_use":
-                    print(f"[{block['name']}] {json.dumps(block.get('input', {}))}")
-                if block.get("type") == "text" and block.get("text", "").strip():
-                    print(f"\n{block['text']}")
+        if isinstance(event, SDKAssistantMessage):
+            for block in event.message.content:
+                if isinstance(block, ToolUseContentBlock):
+                    print(f"[{block.name}] {json.dumps(block.input)}")
+                if isinstance(block, TextContentBlock) and block.text.strip():
+                    print(f"\n{block.text}")
 
-        if event.get("type") == "result":
-            print(f"\n--- {event.get('subtype')} ---")
-            if event.get("is_error"):
-                print(f"Error: {event.get('error')}")
+        if isinstance(event, SDKResultMessage):
+            print(f"\n--- {event.subtype} ---")
+            if event.is_error:
+                print(f"Error: {event.error}")
 
 
 if __name__ == "__main__":

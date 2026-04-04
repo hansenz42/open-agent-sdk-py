@@ -11,6 +11,12 @@ import asyncio
 import json
 import os
 from open_agent_sdk import create_agent
+from open_agent_sdk.types import (
+    SDKAssistantMessage,
+    SDKResultMessage,
+    TextContentBlock,
+    ToolUseContentBlock,
+)
 
 
 async def main():
@@ -27,23 +33,21 @@ async def main():
         "2) Use Bash to count lines in src/open_agent_sdk/agent.py with `wc -l`. "
         "3) Give a brief summary."
     ):
-        if event.get("type") == "assistant":
-            for block in event.get("message", {}).get("content", []):
-                if block.get("type") == "tool_use":
-                    print(
-                        f"[{block['name']}] {json.dumps(block.get('input', {}))[:100]}"
-                    )
-                if block.get("type") == "text" and block.get("text", "").strip():
-                    print(f"\n{block['text']}")
+        if isinstance(event, SDKAssistantMessage):
+            for block in event.message.content:
+                if isinstance(block, ToolUseContentBlock):
+                    print(f"[{block.name}] {json.dumps(block.input)[:100]}")
+                if isinstance(block, TextContentBlock) and block.text.strip():
+                    print(f"\n{block.text}")
 
-        if event.get("type") == "result":
-            usage = event.get("usage", {})
+        if isinstance(event, SDKResultMessage):
+            usage = event.usage
             print(
-                f"\n--- {event.get('subtype')} | "
-                f"{usage.get('input_tokens', 0)}/{usage.get('output_tokens', 0)} tokens ---"
+                f"\n--- {event.subtype} | "
+                f"{usage.input_tokens if usage else 0}/{usage.output_tokens if usage else 0} tokens ---"
             )
-            if event.get("is_error"):
-                print(f"Error: {event.get('error')}")
+            if event.is_error:
+                print(f"Error: {event.error}")
 
 
 if __name__ == "__main__":

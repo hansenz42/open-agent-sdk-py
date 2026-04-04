@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import BaseModel, Field
+
 from open_agent_sdk.tools.types import define_tool
 
 _mcp_connections: list[Any] = []
@@ -19,8 +21,19 @@ def set_mcp_connections(connections: list[Any]) -> None:
     _mcp_connections = list(connections)
 
 
-async def _list_mcp_resources_call(input_data: dict, context) -> str:
-    server_filter: str | None = input_data.get("server") or None
+class ListMcpResourcesInput(BaseModel):
+    server: str | None = Field(
+        default=None, description="Filter to a specific MCP server by name (optional)"
+    )
+
+
+class ReadMcpResourceInput(BaseModel):
+    server: str = Field(description="MCP server name")
+    uri: str = Field(description="Resource URI to read")
+
+
+async def _list_mcp_resources_call(input_data: ListMcpResourcesInput, context) -> str:
+    server_filter = input_data.server
 
     if not _mcp_connections:
         return "No MCP servers connected."
@@ -65,9 +78,9 @@ async def _list_mcp_resources_call(input_data: dict, context) -> str:
     return "\n".join(output_lines)
 
 
-async def _read_mcp_resource_call(input_data: dict, context) -> str:
-    server_name: str = input_data.get("server", "")
-    uri: str = input_data.get("uri", "")
+async def _read_mcp_resource_call(input_data: ReadMcpResourceInput, context) -> str:
+    server_name = input_data.server
+    uri = input_data.uri
 
     if not server_name:
         return "server is required."
@@ -114,14 +127,7 @@ ListMcpResourcesTool = define_tool(
         "List available resources from connected MCP servers. "
         "Optionally filter by server name."
     ),
-    input_schema={
-        "properties": {
-            "server": {
-                "type": "string",
-                "description": "Filter to a specific MCP server by name (optional)",
-            },
-        },
-    },
+    input_schema=ListMcpResourcesInput,
     is_read_only=True,
     is_concurrency_safe=True,
     call=_list_mcp_resources_call,
@@ -130,19 +136,7 @@ ListMcpResourcesTool = define_tool(
 ReadMcpResourceTool = define_tool(
     name="ReadMcpResource",
     description=("Read a specific resource from a connected MCP server by URI."),
-    input_schema={
-        "properties": {
-            "server": {
-                "type": "string",
-                "description": "MCP server name",
-            },
-            "uri": {
-                "type": "string",
-                "description": "Resource URI to read",
-            },
-        },
-        "required": ["server", "uri"],
-    },
+    input_schema=ReadMcpResourceInput,
     is_read_only=True,
     is_concurrency_safe=True,
     call=_read_mcp_resource_call,

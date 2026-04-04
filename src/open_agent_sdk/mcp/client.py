@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from open_agent_sdk.types import (
+    McpServerConfig,
+    McpStdioConfig,
     ToolContext,
     ToolDefinition,
     ToolInputSchema,
@@ -33,20 +35,21 @@ class MCPConnection:
 
 async def connect_mcp_server(
     name: str,
-    config: dict[str, Any],
+    config: McpServerConfig,
 ) -> MCPConnection:
     """Connect to an MCP server and fetch its tools."""
     try:
         from mcp import ClientSession  # type: ignore[import-untyped]
         from mcp.client.stdio import stdio_client, StdioServerParameters  # type: ignore[import-untyped]
 
-        transport_type = config.get("type", "stdio")
+        transport_type = getattr(config, "type", "stdio")
 
         if transport_type == "stdio":
+            assert isinstance(config, McpStdioConfig)
             server_params = StdioServerParameters(
-                command=config["command"],
-                args=config.get("args", []),
-                env=config.get("env"),
+                command=config.command,
+                args=config.args,
+                env=config.env if config.env else None,
             )
 
             read_stream, write_stream = await stdio_client(server_params).__aenter__()

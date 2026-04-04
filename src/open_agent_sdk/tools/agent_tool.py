@@ -13,6 +13,9 @@ from open_agent_sdk.types import (
     ToolInputSchema,
     ToolResult,
 )
+from pydantic import BaseModel, Field
+
+from open_agent_sdk.tools.types import define_tool
 
 # Store for registered agent definitions
 _registered_agents: dict[str, AgentDefinition] = {}
@@ -49,13 +52,25 @@ def clear_agents() -> None:
     _registered_agents = {}
 
 
-async def _agent_call(input_data: dict, context: ToolContext) -> ToolResult:
+class AgentInput(BaseModel):
+    prompt: str = Field(description="The task for the agent to perform")
+    description: str = Field(description="A short (3-5 word) description of the task")
+    subagent_type: str = Field(
+        default="general-purpose",
+        description='The type of agent to use (e.g., "Explore", "Plan")',
+    )
+    model: str | None = Field(
+        default=None, description="Optional model override for this agent"
+    )
+
+
+async def _agent_call(input_data: AgentInput, context: ToolContext) -> ToolResult:
     from open_agent_sdk.engine import QueryEngine
     from open_agent_sdk.tools import filter_tools, get_all_base_tools
     from open_agent_sdk.types import QueryEngineConfig
 
-    agent_type = input_data.get("subagent_type", "general-purpose")
-    prompt = input_data.get("prompt", "")
+    agent_type = input_data.subagent_type
+    prompt = input_data.prompt
 
     # Find agent definition
     agent_def = _registered_agents.get(agent_type) or BUILTIN_AGENTS.get(agent_type)
@@ -76,8 +91,7 @@ async def _agent_call(input_data: dict, context: ToolContext) -> ToolResult:
 
     config = QueryEngineConfig(
         cwd=context.cwd,
-        model=input_data.get("model")
-        or os.environ.get("CODEANY_MODEL", "claude-sonnet-4-6"),
+        model=input_data.model or os.environ.get("CODEANY_MODEL", "claude-sonnet-4-6"),
         tools=tools,
         system_prompt=system_prompt,
         max_turns=agent_def.max_turns if agent_def and agent_def.max_turns else 10,
@@ -110,32 +124,14 @@ async def _agent_call(input_data: dict, context: ToolContext) -> ToolResult:
 
 
 # Build the tool definition
-AgentTool = ToolDefinition(
+AgentTool = define_tool(
     name="Agent",
     description=(
         "Launch a subagent to handle complex, multi-step tasks autonomously. "
         "Subagents have their own context and can run specialized tool sets."
     ),
-    input_schema=ToolInputSchema(
-        properties={
-            "prompt": {
-                "type": "string",
-                "description": "The task for the agent to perform",
-            },
-            "description": {
-                "type": "string",
-                "description": "A short (3-5 word) description of the task",
-            },
-            "subagent_type": {
-                "type": "string",
-                "description": 'The type of agent to use (e.g., "Explore", "Plan")',
-            },
-            "model": {
-                "type": "string",
-                "description": "Optional model override for this agent",
-            },
-        },
-        required=["prompt", "description"],
-    ),
+    input_schema=AgentInput,
+    is_read_only=False,
+    is_concurrency_safe=False,
     call=_agent_call,
 )

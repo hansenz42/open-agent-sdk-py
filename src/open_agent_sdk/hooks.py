@@ -12,6 +12,18 @@ from dataclasses import dataclass, field
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from pydantic import BaseModel
+
+
+class PermissionUpdate(BaseModel):
+    mode: str
+
+
+class Notification(BaseModel):
+    type: str = "info"
+    message: str
+
+
 HOOK_EVENTS = (
     "PreToolUse",
     "PostToolUse",
@@ -54,9 +66,9 @@ class HookInput:
 @dataclass
 class HookOutput:
     message: str | None = None
-    permission_update: dict[str, str] | None = None
+    permission_update: PermissionUpdate | None = None
     block: bool = False
-    notification: dict[str, str] | None = None
+    notification: Notification | None = None
 
 
 @dataclass

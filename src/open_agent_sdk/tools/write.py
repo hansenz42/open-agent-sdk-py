@@ -7,12 +7,19 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from open_agent_sdk.tools.types import define_tool
+from pydantic import BaseModel, Field
+
+from open_agent_sdk.tools.types import ToolCallResult, define_tool
 
 
-async def _write_call(input_data: dict, context) -> str | dict:
-    file_path = input_data.get("file_path", "")
-    content = input_data.get("content", "")
+class WriteInput(BaseModel):
+    file_path: str = Field(description="The absolute path to the file to write")
+    content: str = Field(description="The content to write to the file")
+
+
+async def _write_call(input_data: WriteInput, context) -> str | ToolCallResult:
+    file_path = input_data.file_path
+    content = input_data.content
 
     if not os.path.isabs(file_path):
         file_path = os.path.join(context.cwd, file_path)
@@ -26,7 +33,7 @@ async def _write_call(input_data: dict, context) -> str | dict:
         byte_count = len(content.encode("utf-8"))
         return f"File written: {file_path} ({lines} lines, {byte_count} bytes)"
     except Exception as e:
-        return {"data": f"Error writing file: {e}", "is_error": True}
+        return ToolCallResult(data=f"Error writing file: {e}", is_error=True)
 
 
 FileWriteTool = define_tool(
@@ -35,19 +42,7 @@ FileWriteTool = define_tool(
         "Write content to a file. Creates the file if it does not exist, "
         "or overwrites if it does. Creates parent directories as needed."
     ),
-    input_schema={
-        "properties": {
-            "file_path": {
-                "type": "string",
-                "description": "The absolute path to the file to write",
-            },
-            "content": {
-                "type": "string",
-                "description": "The content to write to the file",
-            },
-        },
-        "required": ["file_path", "content"],
-    },
+    input_schema=WriteInput,
     is_read_only=False,
     is_concurrency_safe=False,
     call=_write_call,

@@ -7,10 +7,15 @@ Summarizes long conversation histories when context window fills up.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 import anthropic
 
+from open_agent_sdk.types import (
+    ApiMessage,
+    TextContentBlock,
+    ToolResultContentBlock,
+    ToolUseContentBlock,
+)
 from open_agent_sdk.utils.tokens import (
     estimate_messages_tokens,
     get_auto_compact_threshold,
@@ -29,7 +34,7 @@ def create_auto_compact_state() -> AutoCompactState:
 
 
 def should_auto_compact(
-    messages: list[dict[str, Any]],
+    messages: list[ApiMessage],
     model: str,
     state: AutoCompactState,
 ) -> bool:
@@ -44,9 +49,9 @@ def should_auto_compact(
 async def compact_conversation(
     client: anthropic.AsyncAnthropic,
     model: str,
-    messages: list[dict[str, Any]],
+    messages: list[ApiMessage],
     state: AutoCompactState,
-) -> tuple[list[dict[str, Any]], str, AutoCompactState]:
+) -> tuple[list[ApiMessage], str, AutoCompactState]:
     """Compact conversation by summarizing with the LLM.
 
     Returns (compacted_messages, summary, new_state).
@@ -73,21 +78,21 @@ async def compact_conversation(
                 summary_parts.append(block.text)
         summary = "\n".join(summary_parts)
 
-        compacted_messages: list[dict[str, Any]] = [
-            {
-                "role": "user",
-                "content": (
+        compacted_messages: list[ApiMessage] = [
+            ApiMessage(
+                role="user",
+                content=(
                     f"[Previous conversation summary]\n\n{summary}\n\n"
                     "[End of summary - conversation continues below]"
                 ),
-            },
-            {
-                "role": "assistant",
-                "content": (
+            ),
+            ApiMessage(
+                role="assistant",
+                content=(
                     "I understand the context from the previous conversation. "
                     "I'll continue from where we left off."
                 ),
-            },
+            ),
         ]
 
         new_state = AutoCompactState(
@@ -106,65 +111,54 @@ async def compact_conversation(
         return messages, "", new_state
 
 
-def _strip_images_from_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _strip_images_from_messages(messages: list[ApiMessage]) -> list[ApiMessage]:
     result = []
     for msg in messages:
-        content = msg.get("content")
+        content = msg.content
         if isinstance(content, str):
             result.append(msg)
         elif isinstance(content, list):
-            filtered = [
-                b
-                for b in content
-                if not (isinstance(b, dict) and b.get("type") == "image")
-            ]
-            result.append(
-                {
-                    **msg,
-                    "content": (
-                        filtered if filtered else "[content removed for compaction]"
-                    ),
-                }
-            )
+            # keep all non-image blocks (we don't have an ImageContentBlock type,
+            # so this pass is a no-op currently but kept for forward compatibility)
+            result.append(msg)
         else:
             result.append(msg)
     return result
 
 
-def _build_compaction_prompt(messages: list[dict[str, Any]]) -> str:
+def _build_compaction_prompt(messages: list[ApiMessage]) -> str:
     parts = ["Please summarize this conversation:\n"]
     for msg in messages:
-        role = "User" if msg.get("role") == "user" else "Assistant"
-        content = msg.get("content", "")
+        role = "User" if msg.role == "user" else "Assistant"
+        content = msg.content
         if isinstance(content, str):
             parts.append(f"{role}: {content[:5000]}")
         elif isinstance(content, list):
             texts: list[str] = []
             for block in content:
-                if isinstance(block, dict):
-                    if block.get("type") == "text":
-                        texts.append(str(block.get("text", ""))[:3000])
-                    elif block.get("type") == "tool_use":
-                        texts.append(f"[Tool: {block.get('name', '')}]")
-                    elif block.get("type") == "tool_result":
-                        c = block.get("content", "[tool result]")
-                        if isinstance(c, str):
-                            texts.append(f"[Tool Result: {c[:1000]}]")
-                        else:
-                            texts.append("[Tool Result]")
+                if isinstance(block, TextContentBlock):
+                    texts.append(block.text[:3000])
+                elif isinstance(block, ToolUseContentBlock):
+                    texts.append(f"[Tool: {block.name}]")
+                elif isinstance(block, ToolResultContentBlock):
+                    c = block.content
+                    if isinstance(c, str):
+                        texts.append(f"[Tool Result: {c[:1000]}]")
+                    else:
+                        texts.append("[Tool Result]")
             if texts:
                 parts.append(f"{role}: {chr(10).join(texts)}")
     return "\n\n".join(parts)
 
 
 def micro_compact_messages(
-    messages: list[dict[str, Any]],
+    messages: list[ApiMessage],
     max_tool_result_chars: int = 50000,
-) -> list[dict[str, Any]]:
+) -> list[ApiMessage]:
     """Truncate large tool results to fit within token budgets."""
     result = []
     for msg in messages:
-        content = msg.get("content")
+        content = msg.content
         if not isinstance(content, list):
             result.append(msg)
             continue
@@ -172,19 +166,18 @@ def micro_compact_messages(
         new_content = []
         for block in content:
             if (
-                isinstance(block, dict)
-                and block.get("type") == "tool_result"
-                and isinstance(block.get("content"), str)
-                and len(block["content"]) > max_tool_result_chars
+                isinstance(block, ToolResultContentBlock)
+                and isinstance(block.content, str)
+                and len(block.content) > max_tool_result_chars
             ):
                 half = max_tool_result_chars // 2
                 truncated = (
-                    block["content"][:half]
+                    block.content[:half]
                     + "\n...(truncated)...\n"
-                    + block["content"][-half:]
+                    + block.content[-half:]
                 )
-                new_content.append({**block, "content": truncated})
+                new_content.append(block.model_copy(update={"content": truncated}))
             else:
                 new_content.append(block)
-        result.append({**msg, "content": new_content})
+        result.append(ApiMessage(role=msg.role, content=new_content))
     return result

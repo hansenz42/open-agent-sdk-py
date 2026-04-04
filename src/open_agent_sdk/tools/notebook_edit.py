@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 
+from pydantic import BaseModel, Field
+
 from open_agent_sdk.tools.types import define_tool
 
 
@@ -19,12 +21,22 @@ def _source_to_lines(source: str) -> list[str]:
     return [line + "\n" if i < len(lines) - 1 else line for i, line in enumerate(lines)]
 
 
-async def _notebook_edit_call(input_data: dict, context) -> str:
-    file_path: str = input_data.get("file_path", "")
-    command: str = input_data.get("command", "")
-    cell_number: int = int(input_data.get("cell_number", 0))
-    cell_type: str = input_data.get("cell_type", "code")
-    source: str = input_data.get("source", "")
+class NotebookEditInput(BaseModel):
+    file_path: str = Field(description="Path to the .ipynb notebook file")
+    command: str = Field(description="Operation: insert, replace, or delete")
+    cell_number: int = Field(description="0-indexed cell position")
+    cell_type: str = Field(default="code", description="Cell type: code, markdown, raw")
+    source: str = Field(
+        default="", description="Cell source content (required for insert and replace)"
+    )
+
+
+async def _notebook_edit_call(input_data: NotebookEditInput, context) -> str:
+    file_path = input_data.file_path
+    command = input_data.command
+    cell_number = input_data.cell_number
+    cell_type = input_data.cell_type
+    source = input_data.source
 
     # Resolve path
     cwd = getattr(context, "cwd", None) or os.getcwd()
@@ -91,39 +103,7 @@ NotebookEditTool = define_tool(
         "Edit a Jupyter notebook (.ipynb) by inserting, replacing, or deleting cells. "
         "Cell numbers are 0-indexed."
     ),
-    input_schema={
-        "properties": {
-            "file_path": {
-                "type": "string",
-                "description": "Path to the .ipynb notebook file",
-            },
-            "command": {
-                "type": "string",
-                "enum": ["insert", "replace", "delete"],
-                "description": (
-                    "Operation: insert a new cell, replace an existing cell,"
-                    " or delete a cell"
-                ),
-            },
-            "cell_number": {
-                "type": "number",
-                "description": (
-                    "0-indexed cell position (insert: position to insert at;"
-                    " replace/delete: cell to modify)"
-                ),
-            },
-            "cell_type": {
-                "type": "string",
-                "enum": ["code", "markdown", "raw"],
-                "description": "Cell type (default: code)",
-            },
-            "source": {
-                "type": "string",
-                "description": "Cell source content (required for insert and replace)",
-            },
-        },
-        "required": ["file_path", "command", "cell_number"],
-    },
+    input_schema=NotebookEditInput,
     is_read_only=False,
     is_concurrency_safe=False,
     call=_notebook_edit_call,

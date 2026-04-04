@@ -11,12 +11,22 @@ import os
 import subprocess
 import uuid
 
+from pydantic import BaseModel, Field
+
 from open_agent_sdk.tools.types import define_tool
 
-_active_worktrees: dict[str, dict] = {}
+
+class WorktreeRecord(BaseModel):
+    id: str
+    path: str
+    branch: str
+    origin_cwd: str
 
 
-def get_active_worktrees() -> dict[str, dict]:
+_active_worktrees: dict[str, WorktreeRecord] = {}
+
+
+def get_active_worktrees() -> dict[str, WorktreeRecord]:
     return dict(_active_worktrees)
 
 
@@ -35,10 +45,29 @@ def _run_git(args: list[str], cwd: str) -> tuple[int, str, str]:
     return result.returncode, result.stdout.strip(), result.stderr.strip()
 
 
-async def _enter_worktree_call(input_data: dict, context) -> str:
+class EnterWorktreeInput(BaseModel):
+    branch_name: str | None = Field(
+        default=None,
+        description="Branch name for the worktree (auto-generated if omitted)",
+    )
+    worktree_path: str | None = Field(
+        default=None,
+        description="Filesystem path for the worktree (auto-generated if omitted)",
+    )
+
+
+class ExitWorktreeInput(BaseModel):
+    id: str = Field(description="Worktree ID returned by EnterWorktree")
+    action: str = Field(
+        default="remove",
+        description="Whether to remove the worktree and branch: keep or remove",
+    )
+
+
+async def _enter_worktree_call(input_data: EnterWorktreeInput, context) -> str:
     cwd = getattr(context, "cwd", None) or os.getcwd()
-    branch_name: str | None = input_data.get("branch_name") or None
-    worktree_path: str | None = input_data.get("worktree_path") or None
+    branch_name: str | None = input_data.branch_name
+    worktree_path: str | None = input_data.worktree_path
 
     # Verify this is a git repository
     rc, _stdout2, stderr = _run_git(["git", "rev-parse", "--git-dir"], cwd)
@@ -68,12 +97,12 @@ async def _enter_worktree_call(input_data: dict, context) -> str:
 
     # Register the active worktree
     worktree_id = str(uuid.uuid4())
-    _active_worktrees[worktree_id] = {
-        "id": worktree_id,
-        "path": worktree_path,
-        "branch": branch_name,
-        "origin_cwd": cwd,
-    }
+    _active_worktrees[worktree_id] = WorktreeRecord(
+        id=worktree_id,
+        path=worktree_path,
+        branch=branch_name,
+        origin_cwd=cwd,
+    )
 
     return (
         f"Worktree created (id={worktree_id}):\n"
@@ -83,17 +112,17 @@ async def _enter_worktree_call(input_data: dict, context) -> str:
     )
 
 
-async def _exit_worktree_call(input_data: dict, context) -> str:
-    worktree_id: str = input_data.get("id", "")
-    action: str = input_data.get("action", "remove")
+async def _exit_worktree_call(input_data: ExitWorktreeInput, context) -> str:
+    worktree_id = input_data.id
+    action = input_data.action
 
     if worktree_id not in _active_worktrees:
         return f"Worktree not found: {worktree_id}"
 
     entry = _active_worktrees[worktree_id]
-    worktree_path = entry["path"]
-    branch_name = entry["branch"]
-    origin_cwd = entry["origin_cwd"]
+    worktree_path = entry.path
+    branch_name = entry.branch
+    origin_cwd = entry.origin_cwd
 
     if action == "remove":
         rc, _stdout, stderr = _run_git(
@@ -118,18 +147,7 @@ EnterWorktreeTool = define_tool(
         "Create a new git worktree on a separate branch for isolated development. "
         "Returns a worktree ID to use with ExitWorktree when done."
     ),
-    input_schema={
-        "properties": {
-            "branch_name": {
-                "type": "string",
-                "description": "Branch name for the worktree (auto-generated if omitted)",
-            },
-            "worktree_path": {
-                "type": "string",
-                "description": "Filesystem path for the worktree (auto-generated if omitted)",
-            },
-        },
-    },
+    input_schema=EnterWorktreeInput,
     is_read_only=False,
     is_concurrency_safe=False,
     call=_enter_worktree_call,
@@ -140,20 +158,7 @@ ExitWorktreeTool = define_tool(
     description=(
         "Remove a git worktree (and optionally its branch) when done with isolated work."
     ),
-    input_schema={
-        "properties": {
-            "id": {
-                "type": "string",
-                "description": "Worktree ID returned by EnterWorktree",
-            },
-            "action": {
-                "type": "string",
-                "enum": ["keep", "remove"],
-                "description": "Whether to remove the worktree and branch (default: remove)",
-            },
-        },
-        "required": ["id"],
-    },
+    input_schema=ExitWorktreeInput,
     is_read_only=False,
     is_concurrency_safe=False,
     call=_exit_worktree_call,

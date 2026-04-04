@@ -25,10 +25,23 @@ from typing import Any, cast
 import anthropic
 
 from open_agent_sdk.types import (
+    ApiAssistantContent,
+    ApiMessage,
+    ContentBlock,
+    McpServerInfo,
     QueryEngineConfig,
+    SDKAssistantMessage,
+    SDKMessage,
+    SDKResultMessage,
+    SDKSystemMessage,
+    SDKToolResultMessage,
+    TextContentBlock,
+    ToolCallOutput,
     ToolContext,
     ToolDefinition,
     ToolResult,
+    ToolResultContentBlock,
+    ToolUseContentBlock,
     TokenUsage,
 )
 from open_agent_sdk.tools.types import to_api_tool
@@ -108,7 +121,7 @@ class QueryEngine:
             api_key=config.api_key,
             base_url=config.base_url,
         )
-        self.messages: list[dict[str, Any]] = []
+        self.messages: list[ApiMessage] = []
         self.total_usage = TokenUsage()
         self.total_cost: float = 0.0
         self.turn_count: int = 0
@@ -118,14 +131,14 @@ class QueryEngine:
 
     async def submit_message(
         self,
-        prompt: str | list[dict[str, Any]],
-    ) -> AsyncGenerator[dict[str, Any], None]:
+        prompt: str | list[ContentBlock],
+    ) -> AsyncGenerator[SDKMessage, None]:
         """Submit a user message and run the agentic loop.
 
-        Yields SDK message dicts as the agent works.
+        Yields SDKMessage objects as the agent works.
         """
         # Add user message
-        self.messages.append({"role": "user", "content": prompt})
+        self.messages.append(ApiMessage(role="user", content=prompt))
 
         # Build tool definitions for API
         tools = [to_api_tool(t) for t in self.config.tools]
@@ -134,16 +147,15 @@ class QueryEngine:
         system_prompt = await build_system_prompt(self.config)
 
         # Emit init system message
-        yield {
-            "type": "system",
-            "subtype": "init",
-            "session_id": self.session_id,
-            "tools": [t.name for t in self.config.tools],
-            "model": self.config.model,
-            "cwd": self.config.cwd,
-            "mcp_servers": [],
-            "permission_mode": "bypassPermissions",
-        }
+        yield SDKSystemMessage(
+            subtype="init",
+            session_id=self.session_id,
+            tools=[t.name for t in self.config.tools],
+            model=self.config.model,
+            cwd=self.config.cwd,
+            mcp_servers=[],
+            permission_mode="bypassPermissions",
+        )
 
         # Agentic loop
         turns_remaining = self.config.max_turns
@@ -211,16 +223,15 @@ class QueryEngine:
                     except Exception:
                         pass
 
-                yield {
-                    "type": "result",
-                    "subtype": "error_during_execution",
-                    "usage": self.total_usage.model_dump(),
-                    "num_turns": self.turn_count,
-                    "cost": self.total_cost,
-                    "is_error": True,
-                    "error": str(err),
-                    "traceback": traceback.format_exc(),
-                }
+                yield SDKResultMessage(
+                    subtype="error_during_execution",
+                    usage=self.total_usage,
+                    num_turns=self.turn_count,
+                    cost=self.total_cost,
+                    is_error=True,
+                    error=str(err),
+                    traceback=traceback.format_exc(),
+                )
                 return
 
             # Track API timing
@@ -244,32 +255,28 @@ class QueryEngine:
                     },
                 )
 
-            # Convert response content to dicts
-            content_dicts = []
+            # Convert response content to typed content blocks
+            content_blocks: list[ContentBlock] = []
             for block in response.content:
                 if block.type == "text":
-                    content_dicts.append({"type": "text", "text": block.text})
+                    content_blocks.append(TextContentBlock(text=block.text))
                 elif block.type == "tool_use":
-                    content_dicts.append(
-                        {
-                            "type": "tool_use",
-                            "id": block.id,
-                            "name": block.name,
-                            "input": block.input,
-                        }
+                    content_blocks.append(
+                        ToolUseContentBlock(
+                            id=block.id,
+                            name=block.name,
+                            input=block.input,
+                        )
                     )
 
             # Add assistant message to conversation
-            self.messages.append({"role": "assistant", "content": content_dicts})
+            self.messages.append(ApiMessage(role="assistant", content=content_blocks))
 
             # Yield assistant message
-            yield {
-                "type": "assistant",
-                "message": {
-                    "role": "assistant",
-                    "content": content_dicts,
-                },
-            }
+            yield SDKAssistantMessage(
+                session_id=self.session_id,
+                message=ApiAssistantContent(role="assistant", content=content_blocks),
+            )
 
             # Handle max_tokens recovery
             if (
@@ -278,15 +285,17 @@ class QueryEngine:
             ):
                 max_output_recovery_attempts += 1
                 self.messages.append(
-                    {
-                        "role": "user",
-                        "content": "Please continue from where you left off.",
-                    }
+                    ApiMessage(
+                        role="user",
+                        content="Please continue from where you left off.",
+                    )
                 )
                 continue
 
             # Check for tool use blocks
-            tool_use_blocks = [b for b in content_dicts if b.get("type") == "tool_use"]
+            tool_use_blocks = [
+                b for b in content_blocks if isinstance(b, ToolUseContentBlock)
+            ]
 
             if not tool_use_blocks:
                 break  # No tool calls - agent is done
@@ -297,41 +306,36 @@ class QueryEngine:
             # Execute tools
             tool_results = await self._execute_tools(tool_use_blocks)
 
-            # Yield tool results
+            # Yield tool results and add them to the conversation
+            tool_result_blocks: list[ContentBlock] = []
             for result in tool_results:
-                yield {
-                    "type": "tool_result",
-                    "result": {
-                        "tool_use_id": result.tool_use_id,
-                        "tool_name": (
-                            result.content[:50]
-                            if isinstance(result.content, str)
-                            else ""
-                        ),
-                        "output": (
-                            result.content
-                            if isinstance(result.content, str)
-                            else json.dumps(result.content)
-                        ),
-                    },
-                }
-
-            # Add tool results to conversation
-            tool_result_blocks = []
-            for r in tool_results:
-                tool_result_blocks.append(
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": r.tool_use_id,
-                        "content": (
-                            r.content
-                            if isinstance(r.content, str)
-                            else json.dumps(r.content)
-                        ),
-                        "is_error": r.is_error,
-                    }
+                name_hint = next(
+                    (b.name for b in tool_use_blocks if b.id == result.tool_use_id), ""
                 )
-            self.messages.append({"role": "user", "content": tool_result_blocks})
+                output_str = (
+                    result.content
+                    if isinstance(result.content, str)
+                    else (
+                        json.dumps([b.model_dump(mode="json") for b in result.content])
+                        if isinstance(result.content, list)
+                        else ""
+                    )
+                )
+                yield SDKToolResultMessage(
+                    result=ToolCallOutput(
+                        tool_use_id=result.tool_use_id,
+                        tool_name=name_hint,
+                        output=output_str,
+                    )
+                )
+                tool_result_blocks.append(
+                    ToolResultContentBlock(
+                        tool_use_id=result.tool_use_id,
+                        content=output_str,
+                        is_error=result.is_error,
+                    )
+                )
+            self.messages.append(ApiMessage(role="user", content=tool_result_blocks))
 
             if response.stop_reason == "end_turn":
                 break
@@ -343,28 +347,27 @@ class QueryEngine:
             else "error_max_turns" if turns_remaining <= 0 else "success"
         )
 
-        yield {
-            "type": "result",
-            "subtype": end_subtype,
-            "session_id": self.session_id,
-            "is_error": end_subtype != "success",
-            "num_turns": self.turn_count,
-            "total_cost_usd": self.total_cost,
-            "duration_api_ms": round(self.api_time_ms),
-            "usage": self.total_usage.model_dump(),
-            "model_usage": {
-                self.config.model: {
-                    "input_tokens": self.total_usage.input_tokens,
-                    "output_tokens": self.total_usage.output_tokens,
-                }
+        yield SDKResultMessage(
+            subtype=end_subtype,
+            session_id=self.session_id,
+            is_error=end_subtype != "success",
+            num_turns=self.turn_count,
+            total_cost_usd=self.total_cost,
+            duration_api_ms=round(self.api_time_ms),
+            usage=self.total_usage,
+            model_usage={
+                self.config.model: TokenUsage(
+                    input_tokens=self.total_usage.input_tokens,
+                    output_tokens=self.total_usage.output_tokens,
+                )
             },
-            "cost": self.total_cost,
-        }
+            cost=self.total_cost,
+        )
 
     async def _create_message(
         self,
         system_prompt: str,
-        messages: list[dict[str, Any]],
+        messages: list[ApiMessage],
         tools: list[dict[str, Any]],
     ) -> Any:
         """Create a message via the Anthropic API."""
@@ -372,7 +375,7 @@ class QueryEngine:
             "model": self.config.model,
             "max_tokens": self.config.max_tokens,
             "system": system_prompt,
-            "messages": messages,
+            "messages": [m.model_dump(mode="json") for m in messages],
         }
 
         if tools:
@@ -392,7 +395,7 @@ class QueryEngine:
 
     async def _execute_tools(
         self,
-        tool_use_blocks: list[dict[str, Any]],
+        tool_use_blocks: list[ToolUseContentBlock],
     ) -> list[ToolResult]:
         """Execute tool calls with concurrency control."""
         context = ToolContext(cwd=self.config.cwd)
@@ -401,11 +404,11 @@ class QueryEngine:
         max_concurrency = int(os.environ.get("AGENT_SDK_MAX_TOOL_CONCURRENCY", "10"))
 
         # Partition: read-only (concurrent) vs mutation (serial)
-        read_only: list[tuple[dict[str, Any], ToolDefinition | None]] = []
-        mutations: list[tuple[dict[str, Any], ToolDefinition | None]] = []
+        read_only: list[tuple[ToolUseContentBlock, ToolDefinition | None]] = []
+        mutations: list[tuple[ToolUseContentBlock, ToolDefinition | None]] = []
 
         for block in tool_use_blocks:
-            tool = tool_map.get(block.get("name", ""))
+            tool = tool_map.get(block.name)
             if tool and tool.is_read_only():
                 read_only.append((block, tool))
             else:
@@ -417,7 +420,9 @@ class QueryEngine:
         if read_only:
             sem = asyncio.Semaphore(max_concurrency)
 
-            async def run_tool(blk: dict, t: ToolDefinition | None) -> ToolResult:
+            async def run_tool(
+                blk: ToolUseContentBlock, t: ToolDefinition | None
+            ) -> ToolResult:
                 async with sem:
                     return await self._call_single_tool(blk, t, context)
 
@@ -430,7 +435,7 @@ class QueryEngine:
                     block = read_only[i][0]
                     results.append(
                         ToolResult(
-                            tool_use_id=block.get("id", ""),
+                            tool_use_id=block.id,
                             content=f"Tool error: {r}",
                             is_error=True,
                         )
@@ -447,14 +452,14 @@ class QueryEngine:
 
     async def _call_single_tool(
         self,
-        block: dict[str, Any],
+        block: ToolUseContentBlock,
         tool: ToolDefinition | None,
         context: ToolContext,
     ) -> ToolResult:
         """Call a single tool with error handling."""
-        tool_use_id = block.get("id", "")
-        tool_name = block.get("name", "")
-        tool_input = block.get("input", {})
+        tool_use_id = block.id
+        tool_name = block.name
+        tool_input = block.input
 
         if tool is None:
             return ToolResult(
@@ -474,6 +479,6 @@ class QueryEngine:
                 is_error=True,
             )
 
-    def get_messages(self) -> list[dict[str, Any]]:
+    def get_messages(self) -> list[ApiMessage]:
         """Get the conversation messages."""
         return list(self.messages)

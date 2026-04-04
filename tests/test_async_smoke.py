@@ -4,6 +4,7 @@ import asyncio
 from open_agent_sdk import create_agent, get_all_base_tools
 from open_agent_sdk.session import save_session, load_session, list_sessions
 from open_agent_sdk.hooks import HookRegistry, HookDefinition, HookInput, HookOutput
+from open_agent_sdk.types import ApiMessage
 from open_agent_sdk.utils.messages import normalize_messages_for_api
 from open_agent_sdk.utils.compact import should_auto_compact, AutoCompactState
 
@@ -38,8 +39,8 @@ async def main():
 
     # Test message normalization
     messages = [
-        {"role": "user", "content": "hello"},
-        {"role": "user", "content": "world"},  # consecutive user
+        ApiMessage(role="user", content="hello"),
+        ApiMessage(role="user", content="world"),  # consecutive user
     ]
     normalized = normalize_messages_for_api(messages)
     print(f"Normalized {len(messages)} -> {len(normalized)} messages")

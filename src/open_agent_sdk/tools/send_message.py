@@ -9,19 +9,30 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from pydantic import BaseModel, Field
+
 from open_agent_sdk.tools.types import define_tool
 
-_mailboxes: dict[str, list[dict]] = {}
+
+class MailboxMessage(BaseModel):
+    from_agent: str
+    to: str
+    content: str
+    timestamp: str
+    type: str = "text"
 
 
-def read_mailbox(agent_name: str) -> list[dict]:
+_mailboxes: dict[str, list[MailboxMessage]] = {}
+
+
+def read_mailbox(agent_name: str) -> list[MailboxMessage]:
     """Read (and clear) messages from a mailbox."""
     messages = _mailboxes.get(agent_name, [])
     _mailboxes[agent_name] = []
     return messages
 
 
-def write_to_mailbox(agent_name: str, message: dict) -> None:
+def write_to_mailbox(agent_name: str, message: MailboxMessage) -> None:
     """Write a message to a mailbox."""
     if agent_name not in _mailboxes:
         _mailboxes[agent_name] = []
@@ -33,25 +44,41 @@ def clear_mailboxes() -> None:
     _mailboxes.clear()
 
 
-async def _send_message_call(input_data: dict, context) -> str:
-    to = input_data.get("to", "")
-    content = input_data.get("content", "")
-    msg_type = input_data.get("type", "text")
+class SendMessageInput(BaseModel):
+    to: str = Field(description='Recipient agent name or ID. Use "*" for broadcast.')
+    content: str = Field(description="Message content")
+    type: str = Field(
+        default="text",
+        description="Message type: text, shutdown_request, shutdown_response, plan_approval_response",
+    )
 
-    message = {
-        "from": "self",
-        "to": to,
-        "content": content,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "type": msg_type,
-    }
+
+async def _send_message_call(input_data: SendMessageInput, context) -> str:
+    to = input_data.to
+    content = input_data.content
+    msg_type = input_data.type
+    now = datetime.now(timezone.utc).isoformat()
 
     if to == "*":
         for name in list(_mailboxes.keys()):
-            write_to_mailbox(name, {**message, "to": name})
+            write_to_mailbox(
+                name,
+                MailboxMessage(
+                    from_agent="self",
+                    to=name,
+                    content=content,
+                    timestamp=now,
+                    type=msg_type,
+                ),
+            )
         return "Message broadcast to all agents"
 
-    write_to_mailbox(to, message)
+    write_to_mailbox(
+        to,
+        MailboxMessage(
+            from_agent="self", to=to, content=content, timestamp=now, type=msg_type
+        ),
+    )
     return f"Message sent to {to}"
 
 
@@ -61,26 +88,7 @@ SendMessageTool = define_tool(
         "Send a message to another agent or teammate. "
         "Supports plain text and structured protocol messages."
     ),
-    input_schema={
-        "properties": {
-            "to": {
-                "type": "string",
-                "description": 'Recipient agent name or ID. Use "*" for broadcast.',
-            },
-            "content": {"type": "string", "description": "Message content"},
-            "type": {
-                "type": "string",
-                "enum": [
-                    "text",
-                    "shutdown_request",
-                    "shutdown_response",
-                    "plan_approval_response",
-                ],
-                "description": "Message type (default: text)",
-            },
-        },
-        "required": ["to", "content"],
-    },
+    input_schema=SendMessageInput,
     is_read_only=False,
     is_concurrency_safe=True,
     call=_send_message_call,

@@ -9,6 +9,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from pydantic import BaseModel, Field
+from typing import Any
+
 from open_agent_sdk.tools.types import define_tool
 
 # In-memory config store
@@ -30,10 +33,16 @@ def clear_config() -> None:
     _config_store.clear()
 
 
-async def _config_call(input_data: dict, context) -> str:
-    action = input_data.get("action")
-    key = input_data.get("key")
-    value = input_data.get("value")
+class ConfigInput(BaseModel):
+    action: str = Field(description="Operation to perform: get, set, list")
+    key: str | None = Field(default=None, description="Config key")
+    value: Any = Field(default=None, description="Config value (for set)")
+
+
+async def _config_call(input_data: ConfigInput, context) -> str:
+    action = input_data.action
+    key = input_data.key
+    value = input_data.value
 
     if action == "get":
         if not key:
@@ -60,18 +69,7 @@ async def _config_call(input_data: dict, context) -> str:
 ConfigTool = define_tool(
     name="Config",
     description="Get or set configuration values. Supports session-scoped settings.",
-    input_schema={
-        "properties": {
-            "action": {
-                "type": "string",
-                "enum": ["get", "set", "list"],
-                "description": "Operation to perform",
-            },
-            "key": {"type": "string", "description": "Config key"},
-            "value": {"description": "Config value (for set)"},
-        },
-        "required": ["action"],
-    },
+    input_schema=ConfigInput,
     is_read_only=False,
     is_concurrency_safe=True,
     call=_config_call,

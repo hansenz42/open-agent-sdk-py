@@ -22,9 +22,14 @@ from typing import Any, cast
 
 from open_agent_sdk.types import (
     AgentOptions,
+    ApiMessage,
     Message,
     QueryEngineConfig,
     QueryResult,
+    SDKAssistantMessage,
+    SDKMessage,
+    SDKResultMessage,
+    TextContentBlock,
     TokenUsage,
     ToolDefinition,
     UserMessage,
@@ -34,7 +39,7 @@ from open_agent_sdk.types import (
 from open_agent_sdk.engine import QueryEngine
 from open_agent_sdk.tools import get_all_base_tools, filter_tools
 from open_agent_sdk.tools.agent_tool import register_agents
-from open_agent_sdk.session import save_session, load_session
+from open_agent_sdk.session import SessionMetadata, save_session, load_session
 from open_agent_sdk.sdk_mcp_server import is_sdk_server_config
 
 
@@ -48,7 +53,7 @@ class Agent:
             self._cfg.model or self._read_env("CODEANY_MODEL") or "claude-sonnet-4-6"
         )
         self._sid = self._cfg.session_id or str(uuid.uuid4())
-        self._history: list[dict[str, Any]] = []
+        self._history: list[ApiMessage] = []
         self._message_log: list[Message] = []
         self._tool_pool: list[ToolDefinition] = self._build_tool_pool()
         self._setup_done = False
@@ -122,14 +127,14 @@ class Agent:
         if self._cfg.resume:
             session_data = await load_session(self._cfg.resume)
             if session_data:
-                self._history = session_data.get("messages", [])
+                self._history = session_data.messages
                 self._sid = self._cfg.resume
 
     async def query(
         self,
         prompt: str,
         **overrides: Any,
-    ) -> AsyncGenerator[dict[str, Any], None]:
+    ) -> AsyncGenerator[SDKMessage, None]:
         """Run a query with streaming events."""
         await self._setup()
 
@@ -183,28 +188,22 @@ class Agent:
                 yield event
 
                 # Track assistant messages
-                if isinstance(event, dict) and event.get("type") == "assistant":
+                if isinstance(event, SDKAssistantMessage):
                     self._message_log.append(
                         AssistantMessage(
-                            message=event.get("message", {}),
+                            message=event.message,
                         )
                     )
         except Exception as exc:
-            yield {
-                "type": "result",
-                "subtype": "error_during_execution",
-                "usage": {
-                    "input_tokens": 0,
-                    "output_tokens": 0,
-                    "cache_creation_input_tokens": 0,
-                    "cache_read_input_tokens": 0,
-                },
-                "num_turns": 0,
-                "cost": 0.0,
-                "is_error": True,
-                "error": str(exc),
-                "traceback": traceback.format_exc(),
-            }
+            yield SDKResultMessage(
+                subtype="error_during_execution",
+                usage=TokenUsage(),
+                num_turns=0,
+                cost=0.0,
+                is_error=True,
+                error=str(exc),
+                traceback=traceback.format_exc(),
+            )
 
         # Persist conversation state for multi-turn
         self._history = engine.get_messages()
@@ -221,7 +220,7 @@ class Agent:
             await save_session(
                 self._sid,
                 self._history,
-                {"model": model, "cwd": cwd},
+                SessionMetadata(id=self._sid, model=model, cwd=cwd),
             )
 
     async def prompt(
@@ -238,26 +237,22 @@ class Agent:
         is_error = False
 
         async for ev in self.query(text, **overrides):
-            if not isinstance(ev, dict):
-                continue
-            if ev.get("type") == "assistant":
-                msg = ev.get("message", {})
+            if isinstance(ev, SDKAssistantMessage):
                 fragments = [
-                    b.get("text", "")
-                    for b in msg.get("content", [])
-                    if isinstance(b, dict) and b.get("type") == "text"
+                    block.text
+                    for block in ev.message.content
+                    if isinstance(block, TextContentBlock)
                 ]
                 if fragments:
                     collected_text = "".join(fragments)
 
-            elif ev.get("type") == "result":
-                collected_turns = ev.get("num_turns", 0)
-                usage_data = ev.get("usage", {})
-                if isinstance(usage_data, dict):
-                    collected_usage = TokenUsage(**usage_data)
-                if ev.get("is_error"):
+            elif isinstance(ev, SDKResultMessage):
+                collected_turns = ev.num_turns
+                if ev.usage:
+                    collected_usage = ev.usage
+                if ev.is_error:
                     is_error = True
-                    collected_error = ev.get("error")
+                    collected_error = ev.error
 
         duration_ms = round((time.monotonic() - t0) * 1000)
 

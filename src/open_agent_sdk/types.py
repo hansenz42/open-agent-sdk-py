@@ -7,9 +7,68 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
+
+
+# --------------------------------------------------------------------------
+# Content Block Types (Anthropic API content format)
+# --------------------------------------------------------------------------
+
+
+class TextContentBlock(BaseModel):
+    type: Literal["text"] = "text"
+    text: str
+
+
+class ToolUseContentBlock(BaseModel):
+    type: Literal["tool_use"] = "tool_use"
+    id: str
+    name: str
+    input: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolResultContentBlock(BaseModel):
+    type: Literal["tool_result"] = "tool_result"
+    tool_use_id: str
+    content: str | list[TextContentBlock] = ""
+    is_error: bool = False
+
+
+ContentBlock = Annotated[
+    TextContentBlock | ToolUseContentBlock | ToolResultContentBlock,
+    Field(discriminator="type"),
+]
+
+
+class ApiMessage(BaseModel):
+    """A message in the Anthropic API conversation format."""
+
+    role: Literal["user", "assistant"]
+    content: str | list[ContentBlock]
+
+
+class ApiAssistantContent(BaseModel):
+    """The content of an assistant turn."""
+
+    role: Literal["assistant"] = "assistant"
+    content: list[ContentBlock] = Field(default_factory=list)
+
+
+class ToolCallOutput(BaseModel):
+    """Output from a single tool call, as yielded by the engine."""
+
+    tool_use_id: str
+    tool_name: str
+    output: str
+
+
+class McpServerInfo(BaseModel):
+    """Info about a connected MCP server."""
+
+    name: str
+    type: str | None = None
 
 
 # --------------------------------------------------------------------------
@@ -21,7 +80,7 @@ MessageRole = Literal["user", "assistant"]
 
 class ConversationMessage(BaseModel):
     role: MessageRole
-    content: str | list[dict[str, Any]]
+    content: str | list[ContentBlock]
 
 
 class UserMessage(BaseModel):
@@ -35,7 +94,7 @@ class UserMessage(BaseModel):
 
 class AssistantMessage(BaseModel):
     type: Literal["assistant"] = "assistant"
-    message: dict[str, Any]
+    message: ApiAssistantContent
     uuid: str = Field(default_factory=lambda: str(uuid.uuid4()))
     timestamp: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
@@ -68,13 +127,13 @@ class SDKAssistantMessage(BaseModel):
     type: Literal["assistant"] = "assistant"
     uuid: str | None = None
     session_id: str | None = None
-    message: dict[str, Any]
+    message: ApiAssistantContent
     parent_tool_use_id: str | None = None
 
 
 class SDKToolResultMessage(BaseModel):
     type: Literal["tool_result"] = "tool_result"
-    result: dict[str, Any]
+    result: ToolCallOutput
 
 
 class SDKResultMessage(BaseModel):
@@ -90,14 +149,16 @@ class SDKResultMessage(BaseModel):
     duration_ms: int = 0
     duration_api_ms: int = 0
     usage: TokenUsage | None = None
-    model_usage: dict[str, dict[str, int]] | None = None
+    model_usage: dict[str, TokenUsage] | None = None
     cost: float = 0.0
     errors: list[str] | None = None
+    error: str | None = None
+    traceback: str | None = None
 
 
 class SDKPartialMessage(BaseModel):
     type: Literal["partial_message"] = "partial_message"
-    partial: dict[str, Any]
+    partial: ContentBlock | None = None
 
 
 class SDKSystemMessage(BaseModel):
@@ -108,7 +169,7 @@ class SDKSystemMessage(BaseModel):
     tools: list[str] | None = None
     model: str | None = None
     cwd: str | None = None
-    mcp_servers: list[dict[str, str]] | None = None
+    mcp_servers: list[McpServerInfo] | None = None
     permission_mode: str | None = None
     summary: str | None = None
     message: str | None = None
@@ -148,7 +209,7 @@ class ToolContext(BaseModel):
 class ToolResult(BaseModel):
     type: Literal["tool_result"] = "tool_result"
     tool_use_id: str = ""
-    content: str | list[dict[str, Any]] = ""
+    content: str | list[ContentBlock] = ""
     is_error: bool = False
 
 
@@ -210,7 +271,22 @@ class McpHttpConfig(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
 
 
-McpServerConfig = McpStdioConfig | McpSseConfig | McpHttpConfig
+class McpSdkServerConfig(BaseModel):
+    """In-process SDK MCP server backed by ToolDefinition instances."""
+
+    type: Literal["sdk"] = "sdk"
+    name: str
+    version: str = "1.0.0"
+    tools: list[ToolDefinition] = Field(default_factory=list)
+
+    class Config:
+        arbitrary_types_allowed = True
+
+
+McpServerConfig = Annotated[
+    McpStdioConfig | McpSseConfig | McpHttpConfig | McpSdkServerConfig,
+    Field(discriminator="type"),
+]
 
 
 # --------------------------------------------------------------------------
@@ -272,7 +348,7 @@ class AgentOptions(BaseModel):
     env: dict[str, str] | None = None
     allowed_tools: list[str] | None = None
     disallowed_tools: list[str] | None = None
-    mcp_servers: dict[str, Any] | None = None
+    mcp_servers: dict[str, McpServerConfig] | None = None
     agents: dict[str, AgentDefinition] | None = None
     resume: str | None = None
     session_id: str | None = None
