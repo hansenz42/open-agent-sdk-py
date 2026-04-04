@@ -24,7 +24,10 @@ async def main():
         "Use Bash to run `python --version` and `pip --version`, then tell me the versions."
     )
 
-    print(f"Answer: {result.text}")
+    if result.is_error:
+        print(f"Error: {result.error}")
+    else:
+        print(f"Answer: {result.text}")
     print(f"Turns: {result.num_turns}")
     print(f"Tokens: {result.usage.input_tokens} in / {result.usage.output_tokens} out")
     print(f"Duration: {result.duration_ms}ms")

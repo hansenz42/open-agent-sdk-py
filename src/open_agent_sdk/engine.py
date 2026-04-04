@@ -17,6 +17,7 @@ import asyncio
 import json
 import os
 import time
+import traceback
 import uuid
 from typing import Any, AsyncGenerator
 
@@ -151,12 +152,17 @@ class QueryEngine:
 
         while turns_remaining > 0:
             # Check budget
-            if self.config.max_budget_usd and self.total_cost >= self.config.max_budget_usd:
+            if (
+                self.config.max_budget_usd
+                and self.total_cost >= self.config.max_budget_usd
+            ):
                 budget_exceeded = True
                 break
 
             # Auto-compact if context is too large
-            if should_auto_compact(self.messages, self.config.model, self.compact_state):
+            if should_auto_compact(
+                self.messages, self.config.model, self.compact_state
+            ):
                 try:
                     compacted, _summary, new_state = await compact_conversation(
                         self.client,
@@ -208,6 +214,8 @@ class QueryEngine:
                     "num_turns": self.turn_count,
                     "cost": self.total_cost,
                     "is_error": True,
+                    "error": str(err),
+                    "traceback": traceback.format_exc(),
                 }
                 return
 
@@ -218,7 +226,9 @@ class QueryEngine:
             if response.usage:
                 self.total_usage.input_tokens += response.usage.input_tokens
                 self.total_usage.output_tokens += response.usage.output_tokens
-                cache_create = getattr(response.usage, "cache_creation_input_tokens", 0) or 0
+                cache_create = (
+                    getattr(response.usage, "cache_creation_input_tokens", 0) or 0
+                )
                 cache_read = getattr(response.usage, "cache_read_input_tokens", 0) or 0
                 self.total_usage.cache_creation_input_tokens += cache_create
                 self.total_usage.cache_read_input_tokens += cache_read
@@ -236,12 +246,14 @@ class QueryEngine:
                 if block.type == "text":
                     content_dicts.append({"type": "text", "text": block.text})
                 elif block.type == "tool_use":
-                    content_dicts.append({
-                        "type": "tool_use",
-                        "id": block.id,
-                        "name": block.name,
-                        "input": block.input,
-                    })
+                    content_dicts.append(
+                        {
+                            "type": "tool_use",
+                            "id": block.id,
+                            "name": block.name,
+                            "input": block.input,
+                        }
+                    )
 
             # Add assistant message to conversation
             self.messages.append({"role": "assistant", "content": content_dicts})
@@ -261,10 +273,12 @@ class QueryEngine:
                 and max_output_recovery_attempts < MAX_OUTPUT_RECOVERY
             ):
                 max_output_recovery_attempts += 1
-                self.messages.append({
-                    "role": "user",
-                    "content": "Please continue from where you left off.",
-                })
+                self.messages.append(
+                    {
+                        "role": "user",
+                        "content": "Please continue from where you left off.",
+                    }
+                )
                 continue
 
             # Check for tool use blocks
@@ -285,20 +299,34 @@ class QueryEngine:
                     "type": "tool_result",
                     "result": {
                         "tool_use_id": result.tool_use_id,
-                        "tool_name": result.content[:50] if isinstance(result.content, str) else "",
-                        "output": result.content if isinstance(result.content, str) else json.dumps(result.content),
+                        "tool_name": (
+                            result.content[:50]
+                            if isinstance(result.content, str)
+                            else ""
+                        ),
+                        "output": (
+                            result.content
+                            if isinstance(result.content, str)
+                            else json.dumps(result.content)
+                        ),
                     },
                 }
 
             # Add tool results to conversation
             tool_result_blocks = []
             for r in tool_results:
-                tool_result_blocks.append({
-                    "type": "tool_result",
-                    "tool_use_id": r.tool_use_id,
-                    "content": r.content if isinstance(r.content, str) else json.dumps(r.content),
-                    "is_error": r.is_error,
-                })
+                tool_result_blocks.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": r.tool_use_id,
+                        "content": (
+                            r.content
+                            if isinstance(r.content, str)
+                            else json.dumps(r.content)
+                        ),
+                        "is_error": r.is_error,
+                    }
+                )
             self.messages.append({"role": "user", "content": tool_result_blocks})
 
             if response.stop_reason == "end_turn":
@@ -308,9 +336,7 @@ class QueryEngine:
         end_subtype = (
             "error_max_budget_usd"
             if budget_exceeded
-            else "error_max_turns"
-            if turns_remaining <= 0
-            else "success"
+            else "error_max_turns" if turns_remaining <= 0 else "success"
         )
 
         yield {
@@ -398,11 +424,13 @@ class QueryEngine:
             for i, r in enumerate(ro_results):
                 if isinstance(r, Exception):
                     block = read_only[i][0]
-                    results.append(ToolResult(
-                        tool_use_id=block.get("id", ""),
-                        content=f"Tool error: {r}",
-                        is_error=True,
-                    ))
+                    results.append(
+                        ToolResult(
+                            tool_use_id=block.get("id", ""),
+                            content=f"Tool error: {r}",
+                            is_error=True,
+                        )
+                    )
                 else:
                     results.append(r)
 

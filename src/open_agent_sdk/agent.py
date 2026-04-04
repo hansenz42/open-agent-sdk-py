@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import time
+import traceback
 import uuid
 from typing import Any, AsyncGenerator
 
@@ -43,9 +44,7 @@ class Agent:
         self._cfg = options or AgentOptions()
         self._api_credentials = self._pick_credentials()
         self._model_id = (
-            self._cfg.model
-            or self._read_env("CODEANY_MODEL")
-            or "claude-sonnet-4-6"
+            self._cfg.model or self._read_env("CODEANY_MODEL") or "claude-sonnet-4-6"
         )
         self._sid = self._cfg.session_id or str(uuid.uuid4())
         self._history: list[dict[str, Any]] = []
@@ -159,7 +158,8 @@ class Agent:
             base_url=self._api_credentials.get("base_url"),
             tools=tools,
             system_prompt=overrides.get("system_prompt") or self._cfg.system_prompt,
-            append_system_prompt=overrides.get("append_system_prompt") or self._cfg.append_system_prompt,
+            append_system_prompt=overrides.get("append_system_prompt")
+            or self._cfg.append_system_prompt,
             max_turns=overrides.get("max_turns", self._cfg.max_turns),
             max_budget_usd=overrides.get("max_budget_usd") or self._cfg.max_budget_usd,
             max_tokens=overrides.get("max_tokens", self._cfg.max_tokens),
@@ -177,16 +177,33 @@ class Agent:
             engine.messages.append(msg)
 
         # Run the engine
-        async for event in engine.submit_message(prompt):
-            yield event
+        try:
+            async for event in engine.submit_message(prompt):
+                yield event
 
-            # Track assistant messages
-            if isinstance(event, dict) and event.get("type") == "assistant":
-                self._message_log.append(
-                    AssistantMessage(
-                        message=event.get("message", {}),
+                # Track assistant messages
+                if isinstance(event, dict) and event.get("type") == "assistant":
+                    self._message_log.append(
+                        AssistantMessage(
+                            message=event.get("message", {}),
+                        )
                     )
-                )
+        except Exception as exc:
+            yield {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "usage": {
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 0,
+                },
+                "num_turns": 0,
+                "cost": 0.0,
+                "is_error": True,
+                "error": str(exc),
+                "traceback": traceback.format_exc(),
+            }
 
         # Persist conversation state for multi-turn
         self._history = engine.get_messages()
@@ -216,6 +233,8 @@ class Agent:
         collected_text = ""
         collected_turns = 0
         collected_usage = TokenUsage()
+        collected_error: str | None = None
+        is_error = False
 
         async for ev in self.query(text, **overrides):
             if not isinstance(ev, dict):
@@ -235,6 +254,9 @@ class Agent:
                 usage_data = ev.get("usage", {})
                 if isinstance(usage_data, dict):
                     collected_usage = TokenUsage(**usage_data)
+                if ev.get("is_error"):
+                    is_error = True
+                    collected_error = ev.get("error")
 
         duration_ms = round((time.monotonic() - t0) * 1000)
 
@@ -244,6 +266,8 @@ class Agent:
             num_turns=collected_turns,
             duration_ms=duration_ms,
             messages=list(self._message_log),
+            is_error=is_error,
+            error=collected_error,
         )
 
     def get_messages(self) -> list[Message]:

@@ -27,7 +27,10 @@ async def main():
     result = await agent.prompt(
         "Read src/open_agent_sdk/agent.py and give a brief code review."
     )
-    print(result.text)
+    if result.is_error:
+        print(f"Error: {result.error}")
+    else:
+        print(result.text)
 
 
 if __name__ == "__main__":

@@ -42,6 +42,8 @@ async def main():
                 f"\n--- {event.get('subtype')} | "
                 f"{usage.get('input_tokens', 0)}/{usage.get('output_tokens', 0)} tokens ---"
             )
+            if event.get("is_error"):
+                print(f"Error: {event.get('error')}")
 
 
 if __name__ == "__main__":

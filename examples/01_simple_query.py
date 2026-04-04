@@ -39,6 +39,8 @@ async def main():
             print(
                 f"Tokens: {usage.get('input_tokens', 0)} in / {usage.get('output_tokens', 0)} out"
             )
+            if event.get("is_error"):
+                print(f"Error: {event.get('error')}")
 
 
 if __name__ == "__main__":

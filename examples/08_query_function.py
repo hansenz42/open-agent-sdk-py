@@ -22,7 +22,10 @@ async def main():
         permission_mode="bypassPermissions",
     )
 
-    print(result.text)
+    if result.is_error:
+        print(f"Error: {result.error}")
+    else:
+        print(result.text)
     print(
         f"\nDone: {result.num_turns} turns, "
         f"{result.usage.input_tokens}/{result.usage.output_tokens} tokens"

@@ -27,14 +27,18 @@ class UserMessage(BaseModel):
     type: Literal["user"] = "user"
     message: ConversationMessage
     uuid: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    timestamp: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
 
 
 class AssistantMessage(BaseModel):
     type: Literal["assistant"] = "assistant"
     message: dict[str, Any]
     uuid: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    timestamp: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
     usage: "TokenUsage | None" = None
     cost: float | None = None
 
@@ -167,7 +171,9 @@ class ToolDefinition(BaseModel):
 # Permission Types
 # --------------------------------------------------------------------------
 
-PermissionMode = Literal["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"]
+PermissionMode = Literal[
+    "default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"
+]
 
 
 class CanUseToolResult(BaseModel):
@@ -236,6 +242,8 @@ class QueryResult(BaseModel):
     num_turns: int = 0
     duration_ms: int = 0
     messages: list[Message] = Field(default_factory=list)
+    is_error: bool = False
+    error: str | None = None
 
 
 # --------------------------------------------------------------------------

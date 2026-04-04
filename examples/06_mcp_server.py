@@ -37,7 +37,10 @@ async def main():
         "Use the filesystem MCP tools to list files in /tmp. Be brief."
     )
 
-    print(f"Answer: {result.text}")
+    if result.is_error:
+        print(f"Error: {result.error}")
+    else:
+        print(f"Answer: {result.text}")
     print(f"Turns: {result.num_turns}")
 
 

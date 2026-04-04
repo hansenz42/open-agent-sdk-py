@@ -33,6 +33,8 @@ async def main():
 
         if event.get("type") == "result":
             print(f"\n--- {event.get('subtype')} ---")
+            if event.get("is_error"):
+                print(f"Error: {event.get('error')}")
 
 
 if __name__ == "__main__":

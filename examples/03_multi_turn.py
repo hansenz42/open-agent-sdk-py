@@ -25,17 +25,26 @@ async def main():
     r1 = await agent.prompt(
         'Use Bash to run: echo "Hello Open Agent SDK" > /tmp/oas-test.txt. Confirm briefly.'
     )
-    print(f"  {r1.text}\n")
+    if r1.is_error:
+        print(f"  Error: {r1.error}\n")
+    else:
+        print(f"  {r1.text}\n")
 
     # Turn 2: Read back (should remember context)
     print("> Turn 2: Read the file back")
     r2 = await agent.prompt("Read the file you just created and tell me its contents.")
-    print(f"  {r2.text}\n")
+    if r2.is_error:
+        print(f"  Error: {r2.error}\n")
+    else:
+        print(f"  {r2.text}\n")
 
     # Turn 3: Clean up
     print("> Turn 3: Cleanup")
     r3 = await agent.prompt("Delete that file with Bash. Confirm.")
-    print(f"  {r3.text}\n")
+    if r3.is_error:
+        print(f"  Error: {r3.error}\n")
+    else:
+        print(f"  {r3.text}\n")
 
     print(f"Session history: {len(agent.get_messages())} messages")
 

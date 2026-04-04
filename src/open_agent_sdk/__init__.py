@@ -17,6 +17,16 @@ Features:
 - Token estimation & cost tracking
 """
 
+try:
+    from dotenv import load_dotenv
+    # Try to load .env from package root, parent dirs, or current dir
+    import pathlib
+    current_dir = pathlib.Path(__file__).parent.parent.parent
+    load_dotenv(str(current_dir / ".env"))
+except ImportError:
+    pass
+
+
 from open_agent_sdk.agent import Agent, create_agent, query
 from open_agent_sdk.types import (
     AgentOptions,

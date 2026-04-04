@@ -120,6 +120,8 @@ async def main():
         if event.get("type") == "result":
             cost = event.get("total_cost_usd", 0)
             print(f"\nDone: ${cost:.4f}")
+            if event.get("is_error"):
+                print(f"Error: {event.get('error')}")
 
 
 if __name__ == "__main__":
