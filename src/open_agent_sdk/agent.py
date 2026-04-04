@@ -80,7 +80,7 @@ class Agent:
         if raw is None:
             pool = get_all_base_tools()
         elif isinstance(raw, list) and raw and isinstance(raw[0], str):
-            pool = filter_tools(get_all_base_tools(), raw)
+            pool = filter_tools(get_all_base_tools(), cast(list[str], raw))
         elif isinstance(raw, list):
             pool = cast(list[ToolDefinition], raw)
         else:
@@ -147,7 +147,7 @@ class Agent:
         if "tools" in overrides:
             ot = overrides["tools"]
             if isinstance(ot, list) and ot and isinstance(ot[0], str):
-                tools = filter_tools(self._tool_pool, ot)
+                tools = filter_tools(self._tool_pool, cast(list[str], ot))
             elif isinstance(ot, list):
                 tools = cast(list[ToolDefinition], ot)
 
