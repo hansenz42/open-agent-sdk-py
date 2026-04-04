@@ -52,7 +52,7 @@ async def _grep_call(input_data: dict, context) -> str:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+        stdout, _stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
         result = stdout.decode("utf-8", errors="replace").strip()
 
         if result:

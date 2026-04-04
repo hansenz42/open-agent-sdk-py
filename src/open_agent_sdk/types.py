@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Literal, Union
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,7 +21,7 @@ MessageRole = Literal["user", "assistant"]
 
 class ConversationMessage(BaseModel):
     role: MessageRole
-    content: Union[str, list[dict[str, Any]]]
+    content: str | list[dict[str, Any]]
 
 
 class UserMessage(BaseModel):
@@ -39,11 +40,11 @@ class AssistantMessage(BaseModel):
     timestamp: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
-    usage: "TokenUsage | None" = None
+    usage: TokenUsage | None = None
     cost: float | None = None
 
 
-Message = Union[UserMessage, AssistantMessage]
+Message = UserMessage | AssistantMessage
 
 
 # --------------------------------------------------------------------------
@@ -116,13 +117,13 @@ class SDKSystemMessage(BaseModel):
     retry_after_ms: int | None = None
 
 
-SDKMessage = Union[
-    SDKAssistantMessage,
-    SDKToolResultMessage,
-    SDKResultMessage,
-    SDKPartialMessage,
-    SDKSystemMessage,
-]
+SDKMessage = (
+    SDKAssistantMessage
+    | SDKToolResultMessage
+    | SDKResultMessage
+    | SDKPartialMessage
+    | SDKSystemMessage
+)
 
 
 # --------------------------------------------------------------------------
@@ -147,7 +148,7 @@ class ToolContext(BaseModel):
 class ToolResult(BaseModel):
     type: Literal["tool_result"] = "tool_result"
     tool_use_id: str = ""
-    content: Union[str, list[dict[str, Any]]] = ""
+    content: str | list[dict[str, Any]] = ""
     is_error: bool = False
 
 
@@ -209,7 +210,7 @@ class McpHttpConfig(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
 
 
-McpServerConfig = Union[McpStdioConfig, McpSseConfig, McpHttpConfig]
+McpServerConfig = McpStdioConfig | McpSseConfig | McpHttpConfig
 
 
 # --------------------------------------------------------------------------

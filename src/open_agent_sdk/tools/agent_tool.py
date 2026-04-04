@@ -84,15 +84,14 @@ async def _agent_call(input_data: dict, context: ToolContext) -> ToolResult:
 
     try:
         async for event in engine.submit_message(prompt):
-            if isinstance(event, dict):
-                if event.get("type") == "assistant":
-                    msg = event.get("message", {})
-                    for block in msg.get("content", []):
-                        if isinstance(block, dict):
-                            if block.get("type") == "text" and block.get("text"):
-                                result_text = block["text"]
-                            if block.get("type") == "tool_use" and block.get("name"):
-                                tool_calls.append(block["name"])
+            if isinstance(event, dict) and event.get("type") == "assistant":
+                msg = event.get("message", {})
+                for block in msg.get("content", []):
+                    if isinstance(block, dict):
+                        if block.get("type") == "text" and block.get("text"):
+                            result_text = block["text"]
+                        if block.get("type") == "tool_use" and block.get("name"):
+                            tool_calls.append(block["name"])
     except Exception as e:
         return ToolResult(content=f"Subagent error: {e}", is_error=True)
 

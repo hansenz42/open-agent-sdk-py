@@ -4,7 +4,7 @@ AskUserQuestionTool - Interactive user questions.
 
 from __future__ import annotations
 
-from typing import Callable, Awaitable
+from collections.abc import Awaitable, Callable
 
 from open_agent_sdk.tools.types import define_tool
 

@@ -10,7 +10,8 @@ from __future__ import annotations
 import asyncio
 import random
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, TypeVar
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 T = TypeVar("T")
 
@@ -40,10 +41,7 @@ def is_retryable_error(err: Any, config: RetryConfig = DEFAULT_RETRY_CONFIG) -> 
 
     # API overloaded
     body = getattr(err, "body", None)
-    if isinstance(body, dict) and body.get("type") == "overloaded_error":
-        return True
-
-    return False
+    return bool(isinstance(body, dict) and body.get("type") == "overloaded_error")
 
 
 def get_retry_delay(attempt: int, config: RetryConfig = DEFAULT_RETRY_CONFIG) -> float:
@@ -93,7 +91,7 @@ def is_prompt_too_long_error(err: Any) -> bool:
 
 def is_auth_error(err: Any) -> bool:
     status = getattr(err, "status_code", None) or getattr(err, "status", None)
-    return status in (401, 403)
+    return bool(status in (401, 403))
 
 
 def is_rate_limit_error(err: Any) -> bool:

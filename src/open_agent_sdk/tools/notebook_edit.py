@@ -34,7 +34,7 @@ async def _notebook_edit_call(input_data: dict, context) -> str:
         return f"File not found: {file_path}"
 
     try:
-        with open(abs_path, "r", encoding="utf-8") as f:
+        with open(abs_path, encoding="utf-8") as f:
             notebook = json.load(f)
     except json.JSONDecodeError as e:
         return f"Failed to parse notebook JSON: {e}"
@@ -100,11 +100,17 @@ NotebookEditTool = define_tool(
             "command": {
                 "type": "string",
                 "enum": ["insert", "replace", "delete"],
-                "description": "Operation: insert a new cell, replace an existing cell, or delete a cell",
+                "description": (
+                    "Operation: insert a new cell, replace an existing cell,"
+                    " or delete a cell"
+                ),
             },
             "cell_number": {
                 "type": "number",
-                "description": "0-indexed cell position (insert: position to insert at; replace/delete: cell to modify)",
+                "description": (
+                    "0-indexed cell position (insert: position to insert at;"
+                    " replace/delete: cell to modify)"
+                ),
             },
             "cell_type": {
                 "type": "string",

@@ -41,7 +41,7 @@ async def _enter_worktree_call(input_data: dict, context) -> str:
     worktree_path: str | None = input_data.get("worktree_path") or None
 
     # Verify this is a git repository
-    rc, stdout, stderr = _run_git(["git", "rev-parse", "--git-dir"], cwd)
+    rc, _stdout2, stderr = _run_git(["git", "rev-parse", "--git-dir"], cwd)
     if rc != 0:
         return f"Not a git repository: {cwd}"
 
@@ -60,7 +60,7 @@ async def _enter_worktree_call(input_data: dict, context) -> str:
     _run_git(["git", "branch", branch_name], cwd)
 
     # Create the worktree
-    rc, stdout, stderr = _run_git(
+    rc, _stdout, stderr = _run_git(
         ["git", "worktree", "add", worktree_path, branch_name], cwd
     )
     if rc != 0:
@@ -96,7 +96,7 @@ async def _exit_worktree_call(input_data: dict, context) -> str:
     origin_cwd = entry["origin_cwd"]
 
     if action == "remove":
-        rc, stdout, stderr = _run_git(
+        rc, _stdout, stderr = _run_git(
             ["git", "worktree", "remove", "--force", worktree_path], origin_cwd
         )
         if rc != 0:

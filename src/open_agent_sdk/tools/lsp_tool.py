@@ -23,7 +23,7 @@ async def _get_symbol_at_position(
         abs_path = (
             file_path if os.path.isabs(file_path) else os.path.join(cwd, file_path)
         )
-        with open(abs_path, "r", encoding="utf-8") as f:
+        with open(abs_path, encoding="utf-8") as f:
             lines = f.readlines()
         if line >= len(lines):
             return None
@@ -113,7 +113,10 @@ async def _lsp_call(input_data: dict, context) -> str:
         abs_path = (
             file_path if os.path.isabs(file_path) else os.path.join(cwd, file_path)
         )
-        pattern = r"^\s*(?:export\s+)?(?:function|class|interface|type|const|let|var|enum|def|async def)\s+\w+"
+        pattern = (
+            r"^\s*(?:export\s+)?(?:function|class|interface|type"
+            r"|const|let|var|enum|def|async def)\s+\w+"
+        )
         output = await _run_rg(["-n", pattern, abs_path])
         if not output:
             return f"No symbols found in {file_path}."

@@ -65,7 +65,8 @@ async def _cron_list_call(input_data: dict, context) -> str:
         enabled = "\u2713" if j["enabled"] else "\u2717"
         cmd_preview = j["command"][:50]
         lines.append(
-            f'[{j["id"]}] {enabled} "{j["name"]}" schedule="{j["schedule"]}" command="{cmd_preview}"'
+            f'[{j["id"]}] {enabled} "{j["name"]}" schedule="{j["schedule"]}"'
+            f' command="{cmd_preview}"'
         )
     return "\n".join(lines)
 

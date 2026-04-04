@@ -110,8 +110,13 @@ def _strip_images_from_messages(messages: list[dict[str, Any]]) -> list[dict[str
         if isinstance(content, str):
             result.append(msg)
         elif isinstance(content, list):
-            filtered = [b for b in content if not (isinstance(b, dict) and b.get("type") == "image")]
-            result.append({**msg, "content": filtered if filtered else "[content removed for compaction]"})
+            filtered = [
+                b for b in content
+                if not (isinstance(b, dict) and b.get("type") == "image")
+            ]
+            result.append(
+                {**msg, "content": filtered if filtered else "[content removed for compaction]"}
+            )
         else:
             result.append(msg)
     return result
@@ -164,7 +169,11 @@ def micro_compact_messages(
                 and len(block["content"]) > max_tool_result_chars
             ):
                 half = max_tool_result_chars // 2
-                truncated = block["content"][:half] + "\n...(truncated)...\n" + block["content"][-half:]
+                truncated = (
+                    block["content"][:half]
+                    + "\n...(truncated)...\n"
+                    + block["content"][-half:]
+                )
                 new_content.append({**block, "content": truncated})
             else:
                 new_content.append(block)

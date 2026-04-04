@@ -19,7 +19,8 @@ import os
 import time
 import traceback
 import uuid
-from typing import Any, AsyncGenerator
+from collections.abc import AsyncGenerator
+from typing import Any
 
 import anthropic
 
@@ -148,7 +149,7 @@ class QueryEngine:
         turns_remaining = self.config.max_turns
         budget_exceeded = False
         max_output_recovery_attempts = 0
-        MAX_OUTPUT_RECOVERY = 3
+        max_output_recovery = 3
 
         while turns_remaining > 0:
             # Check budget
@@ -186,8 +187,9 @@ class QueryEngine:
             # Make API call with retry
             api_start = time.monotonic()
             try:
+                _api_messages = api_messages
                 response = await with_retry(
-                    lambda: self._create_message(system_prompt, api_messages, tools)
+                    lambda m=_api_messages: self._create_message(system_prompt, m, tools)
                 )
             except Exception as err:
                 # Handle prompt-too-long by compacting
@@ -270,7 +272,7 @@ class QueryEngine:
             # Handle max_tokens recovery
             if (
                 response.stop_reason == "max_tokens"
-                and max_output_recovery_attempts < MAX_OUTPUT_RECOVERY
+                and max_output_recovery_attempts < max_output_recovery
             ):
                 max_output_recovery_attempts += 1
                 self.messages.append(

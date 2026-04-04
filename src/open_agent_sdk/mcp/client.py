@@ -24,11 +24,10 @@ class MCPConnection:
     _close: Any = None
 
     async def close(self) -> None:
+        import contextlib
         if self._close:
-            try:
+            with contextlib.suppress(Exception):
                 await self._close()
-            except Exception:
-                pass
 
 
 async def connect_mcp_server(

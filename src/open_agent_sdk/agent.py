@@ -17,7 +17,8 @@ import os
 import time
 import traceback
 import uuid
-from typing import Any, AsyncGenerator
+from collections.abc import AsyncGenerator
+from typing import Any
 
 from open_agent_sdk.types import (
     AgentOptions,

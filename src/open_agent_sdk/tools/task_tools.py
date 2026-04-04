@@ -84,13 +84,13 @@ async def _task_update_call(input_data: dict, context) -> str:
     if not task:
         return f"Task not found: {task_id}"
 
-    if "status" in input_data and input_data["status"]:
+    if input_data.get("status"):
         task["status"] = input_data["status"]
-    if "description" in input_data and input_data["description"]:
+    if input_data.get("description"):
         task["description"] = input_data["description"]
-    if "owner" in input_data and input_data["owner"]:
+    if input_data.get("owner"):
         task["owner"] = input_data["owner"]
-    if "output" in input_data and input_data["output"]:
+    if input_data.get("output"):
         task["output"] = input_data["output"]
     task["updated_at"] = _now()
 

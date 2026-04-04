@@ -46,17 +46,21 @@ def normalize_messages_for_api(messages: list[dict[str, Any]]) -> list[dict[str,
     normalized: list[dict[str, Any]] = []
 
     for msg in messages:
-        if normalized and normalized[-1].get("role") == msg.get("role"):
-            if msg.get("role") == "user":
-                last = normalized[-1]
-                last_content = last.get("content", "")
-                new_content = msg.get("content", "")
-                if isinstance(last_content, str):
-                    last_content = [{"type": "text", "text": last_content}]
-                if isinstance(new_content, str):
-                    new_content = [{"type": "text", "text": new_content}]
-                normalized[-1] = {"role": "user", "content": last_content + new_content}
-                continue
+        same_role = (
+            normalized
+            and normalized[-1].get("role") == msg.get("role")
+            and msg.get("role") == "user"
+        )
+        if same_role:
+            last = normalized[-1]
+            last_content = last.get("content", "")
+            new_content = msg.get("content", "")
+            if isinstance(last_content, str):
+                last_content = [{"type": "text", "text": last_content}]
+            if isinstance(new_content, str):
+                new_content = [{"type": "text", "text": new_content}]
+            normalized[-1] = {"role": "user", "content": last_content + new_content}
+            continue
         normalized.append({**msg})
 
     return _fix_tool_result_pairing(normalized)
@@ -66,7 +70,7 @@ def _fix_tool_result_pairing(messages: list[dict[str, Any]]) -> list[dict[str, A
     """Ensure every tool_result has a matching tool_use in the previous assistant message."""
     result: list[dict[str, Any]] = []
 
-    for i, msg in enumerate(messages):
+    for _i, msg in enumerate(messages):
         content = msg.get("content")
         if msg.get("role") != "user" or not isinstance(content, list):
             result.append(msg)

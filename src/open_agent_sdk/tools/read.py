@@ -22,7 +22,10 @@ async def _read_call(input_data: dict, context) -> str | dict:
     try:
         if p.is_dir():
             return {
-                "data": f"Error: {file_path} is a directory, not a file. Use Bash with 'ls' to list directory contents.",
+                "data": (
+                    f"Error: {file_path} is a directory, not a file."
+                    " Use Bash with 'ls' to list directory contents."
+                ),
                 "is_error": True,
             }
 
