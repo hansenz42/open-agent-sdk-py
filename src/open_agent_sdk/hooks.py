@@ -130,7 +130,9 @@ class HookRegistry:
                     if proc.stdout.strip():
                         results.append(HookOutput(message=proc.stdout.strip()))
                 except subprocess.TimeoutExpired:
-                    results.append(HookOutput(message=f"Hook command timed out for {event}"))
+                    results.append(
+                        HookOutput(message=f"Hook command timed out for {event}")
+                    )
                 except Exception as e:
                     results.append(HookOutput(message=f"Hook command error: {e}"))
 

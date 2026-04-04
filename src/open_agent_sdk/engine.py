@@ -189,7 +189,9 @@ class QueryEngine:
             try:
                 _api_messages = api_messages
                 response = await with_retry(
-                    lambda m=_api_messages: self._create_message(system_prompt, m, tools)
+                    lambda m=_api_messages: self._create_message(
+                        system_prompt, m, tools
+                    )
                 )
             except Exception as err:
                 # Handle prompt-too-long by compacting

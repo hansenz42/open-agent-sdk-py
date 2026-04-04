@@ -25,6 +25,7 @@ class MCPConnection:
 
     async def close(self) -> None:
         import contextlib
+
         if self._close:
             with contextlib.suppress(Exception):
                 await self._close()
@@ -36,8 +37,8 @@ async def connect_mcp_server(
 ) -> MCPConnection:
     """Connect to an MCP server and fetch its tools."""
     try:
-        from mcp import ClientSession
-        from mcp.client.stdio import stdio_client, StdioServerParameters
+        from mcp import ClientSession  # type: ignore[import-untyped]
+        from mcp.client.stdio import stdio_client, StdioServerParameters  # type: ignore[import-untyped]
 
         transport_type = config.get("type", "stdio")
 

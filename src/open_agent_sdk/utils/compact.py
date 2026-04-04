@@ -11,7 +11,10 @@ from typing import Any
 
 import anthropic
 
-from open_agent_sdk.utils.tokens import estimate_messages_tokens, get_auto_compact_threshold
+from open_agent_sdk.utils.tokens import (
+    estimate_messages_tokens,
+    get_auto_compact_threshold,
+)
 
 
 @dataclass
@@ -111,11 +114,17 @@ def _strip_images_from_messages(messages: list[dict[str, Any]]) -> list[dict[str
             result.append(msg)
         elif isinstance(content, list):
             filtered = [
-                b for b in content
+                b
+                for b in content
                 if not (isinstance(b, dict) and b.get("type") == "image")
             ]
             result.append(
-                {**msg, "content": filtered if filtered else "[content removed for compaction]"}
+                {
+                    **msg,
+                    "content": (
+                        filtered if filtered else "[content removed for compaction]"
+                    ),
+                }
             )
         else:
             result.append(msg)

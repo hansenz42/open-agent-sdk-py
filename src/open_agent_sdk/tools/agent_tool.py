@@ -6,7 +6,13 @@ from __future__ import annotations
 
 import os
 
-from open_agent_sdk.types import AgentDefinition, ToolContext, ToolDefinition, ToolResult
+from open_agent_sdk.types import (
+    AgentDefinition,
+    ToolContext,
+    ToolDefinition,
+    ToolInputSchema,
+    ToolResult,
+)
 
 # Store for registered agent definitions
 _registered_agents: dict[str, AgentDefinition] = {}
@@ -70,7 +76,8 @@ async def _agent_call(input_data: dict, context: ToolContext) -> ToolResult:
 
     config = QueryEngineConfig(
         cwd=context.cwd,
-        model=input_data.get("model") or os.environ.get("CODEANY_MODEL", "claude-sonnet-4-6"),
+        model=input_data.get("model")
+        or os.environ.get("CODEANY_MODEL", "claude-sonnet-4-6"),
         tools=tools,
         system_prompt=system_prompt,
         max_turns=agent_def.max_turns if agent_def and agent_def.max_turns else 10,
@@ -109,9 +116,8 @@ AgentTool = ToolDefinition(
         "Launch a subagent to handle complex, multi-step tasks autonomously. "
         "Subagents have their own context and can run specialized tool sets."
     ),
-    input_schema={
-        "type": "object",
-        "properties": {
+    input_schema=ToolInputSchema(
+        properties={
             "prompt": {
                 "type": "string",
                 "description": "The task for the agent to perform",
@@ -129,7 +135,7 @@ AgentTool = ToolDefinition(
                 "description": "Optional model override for this agent",
             },
         },
-        "required": ["prompt", "description"],
-    },
+        required=["prompt", "description"],
+    ),
     call=_agent_call,
 )

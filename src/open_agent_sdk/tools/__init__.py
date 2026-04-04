@@ -4,6 +4,8 @@ Tool Registry - All built-in tool definitions.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from open_agent_sdk.types import ToolDefinition
 
 # File I/O
@@ -123,12 +125,12 @@ def get_all_base_tools() -> list[ToolDefinition]:
 
 
 def filter_tools(
-    tools: list[ToolDefinition],
+    tools: Sequence[ToolDefinition],
     allowed: list[str] | None = None,
     disallowed: list[str] | None = None,
 ) -> list[ToolDefinition]:
     """Filter tools by allowed/disallowed lists."""
-    result = tools
+    result = list(tools)
 
     if allowed is not None:
         allowed_set = set(allowed)
@@ -142,8 +144,8 @@ def filter_tools(
 
 
 def assemble_tool_pool(
-    base_tools: list[ToolDefinition],
-    mcp_tools: list[ToolDefinition] | None = None,
+    base_tools: Sequence[ToolDefinition],
+    mcp_tools: Sequence[ToolDefinition] | None = None,
     allowed: list[str] | None = None,
     disallowed: list[str] | None = None,
 ) -> list[ToolDefinition]:

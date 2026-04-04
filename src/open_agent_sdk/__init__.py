@@ -19,8 +19,10 @@ Features:
 
 try:
     from dotenv import load_dotenv
+
     # Try to load .env from package root, parent dirs, or current dir
     import pathlib
+
     current_dir = pathlib.Path(__file__).parent.parent.parent
     load_dotenv(str(current_dir / ".env"))
 except ImportError:

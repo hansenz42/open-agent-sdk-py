@@ -18,7 +18,7 @@ import time
 import traceback
 import uuid
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, cast
 
 from open_agent_sdk.types import (
     AgentOptions,
@@ -80,9 +80,9 @@ class Agent:
         if raw is None:
             pool = get_all_base_tools()
         elif isinstance(raw, list) and raw and isinstance(raw[0], str):
-            pool = filter_tools(get_all_base_tools(), raw)  # type: ignore[arg-type]
+            pool = filter_tools(get_all_base_tools(), raw)
         elif isinstance(raw, list):
-            pool = list(raw)  # type: ignore[arg-type]
+            pool = cast(list[ToolDefinition], raw)
         else:
             pool = get_all_base_tools()
 
@@ -149,7 +149,7 @@ class Agent:
             if isinstance(ot, list) and ot and isinstance(ot[0], str):
                 tools = filter_tools(self._tool_pool, ot)
             elif isinstance(ot, list):
-                tools = ot
+                tools = cast(list[ToolDefinition], ot)
 
         # Build query engine config
         config = QueryEngineConfig(
