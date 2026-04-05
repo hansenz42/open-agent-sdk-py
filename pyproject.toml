@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "open-agent-sdk"
+name = "open-agent-sdk-py"
 version = "0.2.0"
 description = "Open-source Agent SDK for Python. Runs the full agent loop in-process — no local CLI required."
 readme = "README.md"
@@ -11,7 +11,7 @@ license = "MIT"
 requires-python = ">=3.10"
 authors = [{ name = "CodeAny", email = "dev@codeany.ai" }]
 keywords = [
-    "open-agent-sdk",
+    "open-agent-sdk-py",
     "codeany",
     "agent",
     "sdk",
@@ -42,12 +42,13 @@ dependencies = [
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.0.0"]
+openai = ["openai>=1.0.0"]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4"]
 
 [project.urls]
-Homepage = "https://github.com/codeany-ai/open-agent-sdk-python"
-Repository = "https://github.com/codeany-ai/open-agent-sdk-python.git"
-Issues = "https://github.com/codeany-ai/open-agent-sdk-python/issues"
+Homepage = "https://github.com/hansenz42/open-agent-sdk-py"
+Repository = "https://github.com/hansenz42/open-agent-sdk-py.git"
+Issues = "https://github.com/hansenz42/open-agent-sdk-py/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/open_agent_sdk"]

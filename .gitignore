@@ -17,6 +17,7 @@ share/python-wheels/
 *.egg-info/
 .installed.cfg
 MANIFEST
+.pypirc
 
 # Virtual environments
 .env
