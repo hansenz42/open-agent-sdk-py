@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "open-agent-sdk"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source Agent SDK for Python. Runs the full agent loop in-process — no local CLI required."
 readme = "README.md"
 license = "MIT"

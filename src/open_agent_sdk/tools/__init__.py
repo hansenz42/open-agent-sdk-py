@@ -67,6 +67,9 @@ from open_agent_sdk.tools.lsp_tool import LSPTool
 from open_agent_sdk.tools.config_tool import ConfigTool
 from open_agent_sdk.tools.todo_tool import TodoWriteTool
 
+# Skills
+from open_agent_sdk.tools.skill_tool import get_skill_tool
+
 ALL_TOOLS: list[ToolDefinition] = [
     # File I/O
     BashTool,
@@ -118,8 +121,8 @@ ALL_TOOLS: list[ToolDefinition] = [
 
 
 def get_all_base_tools() -> list[ToolDefinition]:
-    """Get all built-in tools."""
-    return list(ALL_TOOLS)
+    """Return all built-in tools, including the dynamically-built SkillTool."""
+    return ALL_TOOLS + [get_skill_tool()]
 
 
 def filter_tools(

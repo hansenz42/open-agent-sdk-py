@@ -19,8 +19,10 @@ Features:
 
 try:
     from dotenv import load_dotenv
+
     # Try to load .env from package root, parent dirs, or current dir
     import pathlib
+
     current_dir = pathlib.Path(__file__).parent.parent.parent
     load_dotenv(str(current_dir / ".env"))
 except ImportError:
@@ -53,6 +55,18 @@ from open_agent_sdk.types import (
     AgentDefinition,
     ThinkingConfig,
     QueryResult,
+    PermissionBehavior,
+)
+from open_agent_sdk.providers.types import ApiType, LLMProvider
+from open_agent_sdk.providers import create_provider
+from open_agent_sdk.hooks import HookRegistry, HookInput, HookOutput
+from open_agent_sdk.skills import (
+    SkillDefinition,
+    SkillResult,
+    register_skill,
+    get_skill,
+    get_all_skills,
+    init_bundled_skills,
 )
 from open_agent_sdk.tools.types import define_tool, to_api_tool
 from open_agent_sdk.tools import get_all_base_tools, filter_tools
@@ -81,6 +95,7 @@ __all__ = [
     "AssistantMessage",
     "Message",
     "PermissionMode",
+    "PermissionBehavior",
     "McpStdioConfig",
     "McpSseConfig",
     "McpHttpConfig",
@@ -88,6 +103,21 @@ __all__ = [
     "AgentDefinition",
     "ThinkingConfig",
     "QueryResult",
+    # Provider
+    "ApiType",
+    "LLMProvider",
+    "create_provider",
+    # Hooks
+    "HookRegistry",
+    "HookInput",
+    "HookOutput",
+    # Skills
+    "SkillDefinition",
+    "SkillResult",
+    "register_skill",
+    "get_skill",
+    "get_all_skills",
+    "init_bundled_skills",
     # Tool helpers
     "define_tool",
     "to_api_tool",

@@ -6,9 +6,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Literal, Union
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal, Union
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from open_agent_sdk.hooks import HookRegistry
+    from open_agent_sdk.providers.types import ApiType, LLMProvider
 
 
 # --------------------------------------------------------------------------
@@ -139,6 +143,9 @@ class ToolInputSchema(BaseModel):
 class ToolContext(BaseModel):
     cwd: str
     abort_signal: Any | None = None
+    provider: Any | None = None  # LLMProvider (parent agent's provider)
+    model: str | None = None  # Parent agent's model ID
+    api_type: Any | None = None  # ApiType (parent agent's API type)
 
     class Config:
         arbitrary_types_allowed = True
@@ -183,6 +190,8 @@ class CanUseToolResult(BaseModel):
 
 
 CanUseToolFn = Callable[[ToolDefinition, Any], Awaitable[CanUseToolResult]]
+
+PermissionBehavior = Literal["allow", "deny"]
 
 
 # --------------------------------------------------------------------------
@@ -255,6 +264,7 @@ class AgentOptions(BaseModel):
     """Configuration options for creating an Agent."""
 
     model: str | None = None
+    api_type: Any | None = None  # ApiType: 'anthropic-messages' | 'openai-completions'
     api_key: str | None = None
     base_url: str | None = None
     cwd: str | None = None
@@ -276,6 +286,7 @@ class AgentOptions(BaseModel):
     resume: str | None = None
     session_id: str | None = None
     persist_session: bool = False
+    hook_registry: Any | None = Field(default=None, exclude=True)  # HookRegistry
 
     class Config:
         arbitrary_types_allowed = True
@@ -291,8 +302,9 @@ class QueryEngineConfig(BaseModel):
 
     cwd: str
     model: str
-    api_key: str | None = None
-    base_url: str | None = None
+    provider: Any | None = Field(default=None, exclude=True)  # LLMProvider
+    api_key: str | None = None  # Deprecated: use provider instead
+    base_url: str | None = None  # Deprecated: use provider instead
     tools: list[ToolDefinition] = Field(default_factory=list)
     system_prompt: str | None = None
     append_system_prompt: str | None = None
@@ -304,6 +316,8 @@ class QueryEngineConfig(BaseModel):
     include_partial_messages: bool = False
     abort_signal: Any | None = Field(default=None, exclude=True)
     agents: dict[str, AgentDefinition] | None = None
+    hook_registry: Any | None = Field(default=None, exclude=True)  # HookRegistry
+    session_id: str | None = None
 
     class Config:
         arbitrary_types_allowed = True

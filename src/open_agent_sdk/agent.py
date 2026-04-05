@@ -30,6 +30,7 @@ from open_agent_sdk.types import (
     AssistantMessage,
     ConversationMessage,
 )
+from open_agent_sdk.providers import create_provider, ApiType
 from open_agent_sdk.engine import QueryEngine
 from open_agent_sdk.tools import get_all_base_tools, filter_tools
 from open_agent_sdk.tools.agent_tool import register_agents
@@ -46,11 +47,18 @@ class Agent:
         self._model_id = (
             self._cfg.model or self._read_env("CODEANY_MODEL") or "claude-sonnet-4-6"
         )
+        self._api_type = self._resolve_api_type()
+        self._provider = create_provider(
+            self._api_type,
+            api_key=self._api_credentials.get("key"),
+            base_url=self._api_credentials.get("base_url"),
+        )
         self._sid = self._cfg.session_id or str(uuid.uuid4())
         self._history: list[dict[str, Any]] = []
         self._message_log: list[Message] = []
         self._tool_pool: list[ToolDefinition] = self._build_tool_pool()
         self._setup_done = False
+        self._hook_registry = self._cfg.hook_registry
 
     def _pick_credentials(self) -> dict[str, str | None]:
         env_map = self._cfg.env or {}
@@ -74,6 +82,68 @@ class Agent:
         val = os.environ.get(key)
         return val if val else None
 
+    def _resolve_api_type(self) -> ApiType:
+        """Resolve API type from options, env, or model name heuristic."""
+        # Explicit option
+        if self._cfg.api_type:
+            return self._cfg.api_type
+
+        # Env var
+        env_map = self._cfg.env or {}
+        env_type = env_map.get("CODEANY_API_TYPE") or self._read_env("CODEANY_API_TYPE")
+        if env_type in ("openai-completions", "anthropic-messages"):
+            return env_type  # type: ignore[return-value]
+
+        # Heuristic from model name
+        model = self._model_id.lower()
+        openai_patterns = (
+            "gpt-",
+            "o1",
+            "o3",
+            "o4",
+            "deepseek",
+            "qwen",
+            "yi-",
+            "glm",
+            "mistral",
+            "gemma",
+        )
+        if any(p in model for p in openai_patterns):
+            return "openai-completions"
+
+        return "anthropic-messages"
+
+    def _resolve_api_type(self) -> ApiType:
+        """Resolve API type from options, env, or model name heuristic."""
+        # Explicit option
+        if self._cfg.api_type:
+            return self._cfg.api_type
+
+        # Env var
+        env_map = self._cfg.env or {}
+        env_type = env_map.get("CODEANY_API_TYPE") or self._read_env("CODEANY_API_TYPE")
+        if env_type in ("openai-completions", "anthropic-messages"):
+            return env_type  # type: ignore[return-value]
+
+        # Heuristic from model name
+        model = self._model_id.lower()
+        openai_patterns = (
+            "gpt-",
+            "o1",
+            "o3",
+            "o4",
+            "deepseek",
+            "qwen",
+            "yi-",
+            "glm",
+            "mistral",
+            "gemma",
+        )
+        if any(p in model for p in openai_patterns):
+            return "openai-completions"
+
+        return "anthropic-messages"
+
     def _build_tool_pool(self) -> list[ToolDefinition]:
         raw = self._cfg.tools
         if raw is None:
@@ -91,12 +161,6 @@ class Agent:
         if self._setup_done:
             return
         self._setup_done = True
-
-        # Set env vars for anthropic SDK
-        if self._api_credentials.get("key"):
-            os.environ["ANTHROPIC_API_KEY"] = self._api_credentials["key"]  # type: ignore
-        if self._api_credentials.get("base_url"):
-            os.environ["ANTHROPIC_BASE_URL"] = self._api_credentials["base_url"]  # type: ignore
 
         # Register custom agent definitions
         if self._cfg.agents:
@@ -150,12 +214,26 @@ class Agent:
             elif isinstance(ot, list):
                 tools = ot
 
+        # Recreate provider if overrides change credentials or apiType
+        provider = self._provider
+        if (
+            overrides.get("api_type")
+            or overrides.get("api_key")
+            or overrides.get("base_url")
+        ):
+            resolved_api_type = overrides.get("api_type") or self._api_type
+            provider = create_provider(
+                resolved_api_type,
+                api_key=overrides.get("api_key") or self._api_credentials.get("key"),
+                base_url=overrides.get("base_url")
+                or self._api_credentials.get("base_url"),
+            )
+
         # Build query engine config
         config = QueryEngineConfig(
             cwd=cwd,
             model=model,
-            api_key=self._api_credentials.get("key"),
-            base_url=self._api_credentials.get("base_url"),
+            provider=provider,
             tools=tools,
             system_prompt=overrides.get("system_prompt") or self._cfg.system_prompt,
             append_system_prompt=overrides.get("append_system_prompt")
@@ -168,6 +246,8 @@ class Agent:
                 "include_partial_messages", self._cfg.include_partial_messages
             ),
             agents=overrides.get("agents") or self._cfg.agents,
+            hook_registry=self._hook_registry,
+            session_id=self._sid,
         )
 
         engine = QueryEngine(config)

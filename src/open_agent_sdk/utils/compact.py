@@ -9,9 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-import anthropic
-
-from open_agent_sdk.utils.tokens import estimate_messages_tokens, get_auto_compact_threshold
+from open_agent_sdk.utils.tokens import (
+    estimate_messages_tokens,
+    get_auto_compact_threshold,
+)
 
 
 @dataclass
@@ -39,7 +40,7 @@ def should_auto_compact(
 
 
 async def compact_conversation(
-    client: anthropic.AsyncAnthropic,
+    provider: Any,  # LLMProvider
     model: str,
     messages: list[dict[str, Any]],
     state: AutoCompactState,
@@ -49,10 +50,15 @@ async def compact_conversation(
     Returns (compacted_messages, summary, new_state).
     """
     try:
+        from open_agent_sdk.providers.types import (
+            CreateMessageParams,
+            NormalizedMessageParam,
+        )
+
         stripped = _strip_images_from_messages(messages)
         compaction_prompt = _build_compaction_prompt(stripped)
 
-        response = await client.messages.create(
+        params = CreateMessageParams(
             model=model,
             max_tokens=8192,
             system=(
@@ -61,12 +67,19 @@ async def compact_conversation(
                 "files modified, tool outputs, and current state. The summary should "
                 "allow the conversation to continue seamlessly."
             ),
-            messages=[{"role": "user", "content": compaction_prompt}],
+            messages=[
+                NormalizedMessageParam(
+                    role="user",
+                    content=compaction_prompt,
+                )
+            ],
         )
+
+        response = await provider.create_message(params)
 
         summary_parts: list[str] = []
         for block in response.content:
-            if block.type == "text":
+            if block.type == "text" and block.text:
                 summary_parts.append(block.text)
         summary = "\n".join(summary_parts)
 
@@ -110,8 +123,19 @@ def _strip_images_from_messages(messages: list[dict[str, Any]]) -> list[dict[str
         if isinstance(content, str):
             result.append(msg)
         elif isinstance(content, list):
-            filtered = [b for b in content if not (isinstance(b, dict) and b.get("type") == "image")]
-            result.append({**msg, "content": filtered if filtered else "[content removed for compaction]"})
+            filtered = [
+                b
+                for b in content
+                if not (isinstance(b, dict) and b.get("type") == "image")
+            ]
+            result.append(
+                {
+                    **msg,
+                    "content": (
+                        filtered if filtered else "[content removed for compaction]"
+                    ),
+                }
+            )
         else:
             result.append(msg)
     return result
@@ -164,7 +188,11 @@ def micro_compact_messages(
                 and len(block["content"]) > max_tool_result_chars
             ):
                 half = max_tool_result_chars // 2
-                truncated = block["content"][:half] + "\n...(truncated)...\n" + block["content"][-half:]
+                truncated = (
+                    block["content"][:half]
+                    + "\n...(truncated)...\n"
+                    + block["content"][-half:]
+                )
                 new_content.append({**block, "content": truncated})
             else:
                 new_content.append(block)

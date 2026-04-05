@@ -49,6 +49,23 @@ def get_context_window_size(model: str) -> int:
         return 200_000
     if "claude-3" in model:
         return 200_000
+    # OpenAI models
+    if "gpt-4o" in model:
+        return 128_000
+    if "gpt-4-turbo" in model:
+        return 128_000
+    if "gpt-4" in model:
+        return 8_192
+    if "gpt-3.5" in model:
+        return 16_385
+    if "o1" in model or "o3" in model or "o4" in model:
+        return 200_000
+    # DeepSeek models
+    if "deepseek" in model:
+        return 128_000
+    # Qwen models
+    if "qwen" in model:
+        return 128_000
     return 200_000
 
 
@@ -70,6 +87,19 @@ MODEL_PRICING: dict[str, dict[str, float]] = {
     "claude-3-5-sonnet": {"input": 3 / 1_000_000, "output": 15 / 1_000_000},
     "claude-3-5-haiku": {"input": 0.8 / 1_000_000, "output": 4 / 1_000_000},
     "claude-3-opus": {"input": 15 / 1_000_000, "output": 75 / 1_000_000},
+    # OpenAI models
+    "gpt-4o": {"input": 2.5 / 1_000_000, "output": 10 / 1_000_000},
+    "gpt-4o-mini": {"input": 0.15 / 1_000_000, "output": 0.6 / 1_000_000},
+    "gpt-4-turbo": {"input": 10 / 1_000_000, "output": 30 / 1_000_000},
+    "o1": {"input": 15 / 1_000_000, "output": 60 / 1_000_000},
+    "o3": {"input": 10 / 1_000_000, "output": 40 / 1_000_000},
+    "o4-mini": {"input": 1.1 / 1_000_000, "output": 4.4 / 1_000_000},
+    # DeepSeek models
+    "deepseek-chat": {"input": 0.27 / 1_000_000, "output": 1.1 / 1_000_000},
+    "deepseek-reasoner": {"input": 0.55 / 1_000_000, "output": 2.19 / 1_000_000},
+    # Qwen models
+    "qwen-plus": {"input": 0.8 / 1_000_000, "output": 2 / 1_000_000},
+    "qwen-turbo": {"input": 0.3 / 1_000_000, "output": 0.6 / 1_000_000},
 }
 
 

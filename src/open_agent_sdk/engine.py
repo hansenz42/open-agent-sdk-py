@@ -21,8 +21,6 @@ import traceback
 import uuid
 from typing import Any, AsyncGenerator
 
-import anthropic
-
 from open_agent_sdk.types import (
     QueryEngineConfig,
     ToolContext,
@@ -30,6 +28,13 @@ from open_agent_sdk.types import (
     ToolResult,
     TokenUsage,
 )
+from open_agent_sdk.providers.types import (
+    CreateMessageParams,
+    CreateMessageResponse,
+    NormalizedMessageParam,
+    NormalizedTool,
+)
+from open_agent_sdk.hooks import HookInput, HookOutput, HookRegistry
 from open_agent_sdk.tools.types import to_api_tool
 from open_agent_sdk.utils.tokens import estimate_cost
 from open_agent_sdk.utils.compact import (
@@ -65,6 +70,18 @@ async def build_system_prompt(config: QueryEngineConfig) -> str:
     parts.append("\n# Available Tools\n")
     for tool in config.tools:
         parts.append(f"- **{tool.name}**: {tool.description}")
+
+    # Skills listing
+    try:
+        from open_agent_sdk.skills.registry import format_skills_for_prompt
+        from open_agent_sdk.utils.tokens import get_context_window_size
+
+        skills_text = format_skills_for_prompt(get_context_window_size(config.model))
+        if skills_text:
+            parts.append("\n# Available Skills\n")
+            parts.append(skills_text)
+    except ImportError:
+        pass
 
     # Agent definitions
     if config.agents:
@@ -103,17 +120,15 @@ class QueryEngine:
 
     def __init__(self, config: QueryEngineConfig) -> None:
         self.config = config
-        self.client = anthropic.AsyncAnthropic(
-            api_key=config.api_key,
-            base_url=config.base_url,
-        )
+        self.provider = config.provider
         self.messages: list[dict[str, Any]] = []
         self.total_usage = TokenUsage()
         self.total_cost: float = 0.0
         self.turn_count: int = 0
         self.compact_state: AutoCompactState = create_auto_compact_state()
-        self.session_id: str = str(uuid.uuid4())
+        self.session_id: str = config.session_id or str(uuid.uuid4())
         self.api_time_ms: float = 0.0
+        self.hook_registry: HookRegistry | None = config.hook_registry
 
     async def submit_message(
         self,
@@ -123,6 +138,25 @@ class QueryEngine:
 
         Yields SDK message dicts as the agent works.
         """
+        # Hook: SessionStart
+        await self._execute_hooks("SessionStart")
+
+        # Hook: UserPromptSubmit (can block)
+        user_hook_results = await self._execute_hooks(
+            "UserPromptSubmit", tool_input=prompt
+        )
+        if any(r.block for r in user_hook_results):
+            yield {
+                "type": "result",
+                "subtype": "error_during_execution",
+                "is_error": True,
+                "usage": self.total_usage.model_dump(),
+                "num_turns": 0,
+                "cost": 0,
+                "errors": ["Blocked by UserPromptSubmit hook"],
+            }
+            return
+
         # Add user message
         self.messages.append({"role": "user", "content": prompt})
 
@@ -163,15 +197,17 @@ class QueryEngine:
             if should_auto_compact(
                 self.messages, self.config.model, self.compact_state
             ):
+                await self._execute_hooks("PreCompact")
                 try:
                     compacted, _summary, new_state = await compact_conversation(
-                        self.client,
+                        self.provider,
                         self.config.model,
                         self.messages,
                         self.compact_state,
                     )
                     self.messages = compacted
                     self.compact_state = new_state
+                    await self._execute_hooks("PostCompact")
                 except Exception:
                     pass
 
@@ -194,7 +230,7 @@ class QueryEngine:
                 if is_prompt_too_long_error(err) and not self.compact_state.compacted:
                     try:
                         compacted, _summary, new_state = await compact_conversation(
-                            self.client,
+                            self.provider,
                             self.config.model,
                             self.messages,
                             self.compact_state,
@@ -226,10 +262,8 @@ class QueryEngine:
             if response.usage:
                 self.total_usage.input_tokens += response.usage.input_tokens
                 self.total_usage.output_tokens += response.usage.output_tokens
-                cache_create = (
-                    getattr(response.usage, "cache_creation_input_tokens", 0) or 0
-                )
-                cache_read = getattr(response.usage, "cache_read_input_tokens", 0) or 0
+                cache_create = response.usage.cache_creation_input_tokens or 0
+                cache_read = response.usage.cache_read_input_tokens or 0
                 self.total_usage.cache_creation_input_tokens += cache_create
                 self.total_usage.cache_read_input_tokens += cache_read
                 self.total_cost += estimate_cost(
@@ -332,6 +366,12 @@ class QueryEngine:
             if response.stop_reason == "end_turn":
                 break
 
+        # Hook: Stop (end of agentic loop)
+        await self._execute_hooks("Stop")
+
+        # Hook: SessionEnd
+        await self._execute_hooks("SessionEnd")
+
         # Yield final result
         end_subtype = (
             "error_max_budget_usd"
@@ -362,36 +402,62 @@ class QueryEngine:
         system_prompt: str,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
-    ) -> Any:
-        """Create a message via the Anthropic API."""
-        params: dict[str, Any] = {
-            "model": self.config.model,
-            "max_tokens": self.config.max_tokens,
-            "system": system_prompt,
-            "messages": messages,
-        }
-
+    ) -> CreateMessageResponse:
+        """Create a message via the LLM provider."""
+        # Build normalized tool list
+        normalized_tools: list[NormalizedTool] | None = None
         if tools:
-            params["tools"] = tools
+            normalized_tools = [
+                NormalizedTool(
+                    name=t["name"],
+                    description=t.get("description", ""),
+                    input_schema=t.get("input_schema", {}),
+                )
+                for t in tools
+            ]
 
+        # Build normalized messages
+        normalized_messages = [
+            NormalizedMessageParam(
+                role=m["role"],
+                content=m["content"],
+            )
+            for m in messages
+        ]
+
+        thinking = None
         if (
             self.config.thinking
             and self.config.thinking.type == "enabled"
             and self.config.thinking.budget_tokens
         ):
-            params["thinking"] = {
+            thinking = {
                 "type": "enabled",
                 "budget_tokens": self.config.thinking.budget_tokens,
             }
 
-        return await self.client.messages.create(**params)
+        params = CreateMessageParams(
+            model=self.config.model,
+            max_tokens=self.config.max_tokens,
+            system=system_prompt,
+            messages=normalized_messages,
+            tools=normalized_tools,
+            thinking=thinking,
+        )
+
+        return await self.provider.create_message(params)
 
     async def _execute_tools(
         self,
         tool_use_blocks: list[dict[str, Any]],
     ) -> list[ToolResult]:
         """Execute tool calls with concurrency control."""
-        context = ToolContext(cwd=self.config.cwd)
+        context = ToolContext(
+            cwd=self.config.cwd,
+            provider=self.provider,
+            model=self.config.model,
+            api_type=self.provider.api_type if self.provider else None,
+        )
         tool_map = {t.name: t for t in self.config.tools}
 
         max_concurrency = int(os.environ.get("AGENT_SDK_MAX_TOOL_CONCURRENCY", "10"))
@@ -459,16 +525,75 @@ class QueryEngine:
                 is_error=True,
             )
 
+        # Hook: PreToolUse (can block)
+        pre_hook_results = await self._execute_hooks(
+            "PreToolUse",
+            tool_name=tool_name,
+            tool_input=tool_input,
+            tool_use_id=tool_use_id,
+        )
+        if any(r.block for r in pre_hook_results):
+            msg = next(
+                (r.message for r in pre_hook_results if r.message),
+                "Blocked by PreToolUse hook",
+            )
+            return ToolResult(
+                tool_use_id=tool_use_id,
+                content=msg,
+                is_error=True,
+            )
+
         try:
             result = await tool.call(tool_input, context)
             result.tool_use_id = tool_use_id
+
+            # Hook: PostToolUse
+            await self._execute_hooks(
+                "PostToolUse",
+                tool_name=tool_name,
+                tool_input=tool_input,
+                tool_output=(
+                    result.content
+                    if isinstance(result.content, str)
+                    else json.dumps(result.content)
+                ),
+                tool_use_id=tool_use_id,
+            )
+
             return result
         except Exception as e:
+            # Hook: PostToolUseFailure
+            await self._execute_hooks(
+                "PostToolUseFailure",
+                tool_name=tool_name,
+                tool_input=tool_input,
+                tool_use_id=tool_use_id,
+                error=str(e),
+            )
             return ToolResult(
                 tool_use_id=tool_use_id,
                 content=f"Tool error: {e}",
                 is_error=True,
             )
+
+    async def _execute_hooks(
+        self,
+        event: str,
+        **extra: Any,
+    ) -> list[HookOutput]:
+        """Execute hooks for a lifecycle event. Never throws."""
+        if not self.hook_registry or not self.hook_registry.has_hooks(event):
+            return []
+        try:
+            hook_input = HookInput(
+                event=event,
+                session_id=self.session_id,
+                cwd=self.config.cwd,
+                **extra,
+            )
+            return await self.hook_registry.execute(event, hook_input)
+        except Exception:
+            return []
 
     def get_messages(self) -> list[dict[str, Any]]:
         """Get the conversation messages."""

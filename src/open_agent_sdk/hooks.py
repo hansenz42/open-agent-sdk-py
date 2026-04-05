@@ -92,6 +92,10 @@ class HookRegistry:
         existing.append(definition)
         self._hooks[event] = existing
 
+    def has_hooks(self, event: str) -> bool:
+        """Check if any hooks are registered for the given event."""
+        return bool(self._hooks.get(event))
+
     async def execute(self, event: str, hook_input: HookInput) -> list[HookOutput]:
         definitions = self._hooks.get(event, [])
         results: list[HookOutput] = []
@@ -129,7 +133,9 @@ class HookRegistry:
                     if proc.stdout.strip():
                         results.append(HookOutput(message=proc.stdout.strip()))
                 except subprocess.TimeoutExpired:
-                    results.append(HookOutput(message=f"Hook command timed out for {event}"))
+                    results.append(
+                        HookOutput(message=f"Hook command timed out for {event}")
+                    )
                 except Exception as e:
                     results.append(HookOutput(message=f"Hook command error: {e}"))
 
